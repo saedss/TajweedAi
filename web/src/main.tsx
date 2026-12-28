@@ -475,6 +475,7 @@ function App() {
         )}
         {idle ? (
           <Idle
+            connected={!!cap?.connected && online}
             start={ask}
             t={t}
             example={() => {
@@ -686,6 +687,20 @@ function App() {
                   <input type="checkbox" checked={remote} onChange={() => setRemote(!remote)} />
                 </label>
               )}
+              {remote &&
+                cap?.tutor &&
+                s.mode !== 'exam' &&
+                lessons.some(
+                  (l) =>
+                    l.status !== 'draft' && l.surah === s.surah && l.ayah >= focus && l.ayah <= s.to,
+                ) && (
+                  <small>
+                    {t(
+                      'لسؤال GPT-Live، أوقف التلاوة مؤقتًا واختر «اسأل المرشد الصوتي». تتطلب المحادثة موافقة منفصلة.',
+                      'To talk with GPT-Live, pause and choose “Ask voice tutor”. The call needs separate consent.',
+                    )}
+                  </small>
+                )}
               {remote ? (
                 <p>
                   {t(
@@ -846,7 +861,18 @@ function App() {
               </button>
             </>
           )}
-          {panel === 'example' && <Example s={s} p={p} t={t} done={close} />}
+          {panel === 'example' && (
+            <Example
+              s={s}
+              p={p}
+              t={t}
+              done={close}
+              practice={(lesson) => {
+                drill(lesson.surah, lesson.ayah)
+                ask()
+              }}
+            />
+          )}
         </Modal>
       )}
     </>

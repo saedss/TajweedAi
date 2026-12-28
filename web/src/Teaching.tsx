@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Volume2, RotateCcw, Pause } from 'lucide-react'
 import { getLesson, lessons, type Lesson } from '../../shared/lessons.ts'
 import { exampleTrace, type ExampleScenario } from '../../shared/policy.ts'
 import type { Settings, Translate } from './preferences.ts'
 import type { Studio } from './practice.ts'
 import { Reading } from './Reading.tsx'
+import { useExampleCue } from './guidance.ts'
 import { ReferenceButton } from './Controls.tsx'
 
 type LessonProps = {
@@ -12,9 +13,10 @@ type LessonProps = {
   t: Translate
   lesson: Lesson
   example?: boolean
+  caption?: string
   choose?: (lesson: Lesson) => void
 }
-export function LessonPanel({ s, t, lesson, example, choose }: LessonProps) {
+export function LessonPanel({ s, t, lesson, example, caption, choose }: LessonProps) {
   return (
     <aside className="lesson">
       {choose ? (
@@ -41,11 +43,16 @@ export function LessonPanel({ s, t, lesson, example, choose }: LessonProps) {
         </strong>
       )}
       <div dir="auto" lang={s.coach}>
-        {example ? lesson.tip[s.coach] : lesson.why[s.coach]}
+        {example ? (caption ?? lesson.tip[s.coach]) : lesson.why[s.coach]}
       </div>
       {example && (
         <details>
           <summary>{t('لماذا؟', 'Why?')}</summary>
+          {caption && (
+            <p dir="auto" lang={s.coach}>
+              {lesson.tip[s.coach]}
+            </p>
+          )}
           <p dir="auto" lang={s.coach}>
             {lesson.why[s.coach]}
           </p>
@@ -60,16 +67,6 @@ export function LessonPanel({ s, t, lesson, example, choose }: LessonProps) {
   )
 }
 
-function localVoice(language: string) {
-  return window.speechSynthesis?.getVoices().find(
-    (v) =>
-      v.localService &&
-      v.lang
-        .replace('_', '-')
-        .toLowerCase()
-        .startsWith(language === 'ar-EG' ? 'ar-eg' : language),
-  )
-}
 const scenarios = {
   madd: ['المد اللازم', 'Short madd'],
   ghunnah: ['الغنّة', 'Ghunnah'],
@@ -78,66 +75,58 @@ const scenarios = {
   uncertain: ['صوت غير واضح', 'Unclear audio'],
   retry: ['إعادة وتجاهل حدث قديم', 'Retry and stale event'],
 }
-export function Example({ s, t, p, done }: { s: Settings; t: Translate; p: Studio; done: () => void }) {
+export function Example({
+  s,
+  t,
+  p,
+  done,
+  practice,
+}: {
+  s: Settings
+  t: Translate
+  p: Studio
+  done: () => void
+  practice: (lesson: Lesson) => void
+}) {
   const [scenario, setScenario] = useState<ExampleScenario>('madd')
   const [step, setStep] = useState(0)
   const [attempt, retry] = useState(0)
   const [speed, changeSpeed] = useState(1)
-  const [talking, speaking] = useState(false)
-  const [voice, setVoice] = useState(() => localVoice(s.coach))
   const lesson = getLesson(scenario === 'ghunnah' ? 108 : 1)!
   const trace = exampleTrace(scenario)
   const event = trace[step - 1]
   const cue = event?.decision === 'interrupt'
   const exam = scenario === 'exam'
   const stopped = step === trace.length
-  function stop() {
-    if (talking) window.speechSynthesis?.cancel()
-    speaking(false)
-  }
-  function say() {
-    const v = localVoice(s.coach)
-    if (!v || exam || document.hidden) return
-    // Only the catalog's explanatory prose. No source tokens, user input or transcript.
-    const sentence = new SpeechSynthesisUtterance(lesson.tip[s.coach])
-    sentence.voice = v
-    sentence.lang = v.lang
-    sentence.onend = sentence.onerror = () => speaking(false)
-    speaking(true)
-    window.speechSynthesis.speak(sentence)
+  const voice = useExampleCue(s.coach, lesson)
+  const action = voice.talking ? t('أوقف الإرشاد', 'Stop cue') : t('استمع للإرشاد', 'Hear cue')
+  const say = useEffectEvent(() => {
+    if (!exam && !p.playing) voice.play()
+  })
+  const stop = () => {
+    voice.stop()
+    p.silence()
   }
   useEffect(() => {
-    const update = () => setVoice(localVoice(s.coach))
-    window.speechSynthesis?.addEventListener('voiceschanged', update)
-    const hide = () => {
-      if (document.hidden) {
-        window.speechSynthesis?.cancel()
-        speaking(false)
-      }
-    }
-    document.addEventListener('visibilitychange', hide)
     const timers = trace.map((e, i) =>
       setTimeout(() => {
         setStep(i + 1)
         if (e.decision === 'interrupt') say()
-        if (e.attemptId === 'retry') {
-          window.speechSynthesis?.cancel()
-          speaking(false)
-        }
+        if (e.attemptId === 'retry') stop()
       }, e.timeMs / speed),
     )
     return () => {
       timers.forEach(clearTimeout)
-      window.speechSynthesis?.cancel()
-      window.speechSynthesis?.removeEventListener('voiceschanged', update)
-      document.removeEventListener('visibilitychange', hide)
-      p.silence()
+      stop()
     }
   }, [attempt, scenario, speed])
   return (
     <div className="example">
       <small>
-        {t('محاكاة بدون ميكروفون أو إرسال صوت أو حفظ نتائج.', 'No mic, uploads or saved results.')}
+        {t(
+          'محاكاة على جهازك دون ميكروفون أو حفظ نتائج. لا يستخدم المثال Nabr أو GPT-Live.',
+          'Local simulation without Nabr or GPT-Live. No mic, uploads or saved results.',
+        )}
       </small>
       <div className="example-options">
         <select
@@ -170,6 +159,33 @@ export function Example({ s, t, p, done }: { s: Settings; t: Translate; p: Studi
           <option value="4">{t('أحداث ×٤', '4× events')}</option>
         </select>
       </div>
+      {!exam && (
+        <div className="cue-setting">
+          <label htmlFor="cue-voice">{t('صوت الإرشاد', 'Example voice')}</label>
+          <select id="cue-voice" value={voice.selected} onChange={(e) => voice.select(e.target.value)}>
+            {s.coach === 'en' && (
+              <option value="auto">{t('إنجليزي · صوت اصطناعي', 'English · AI voice')}</option>
+            )}
+            {voice.options.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name} · {v.lang} · {t('على الجهاز', 'on device')}
+              </option>
+            ))}
+            <option value="off">{t('نص فقط', 'Captions only')}</option>
+          </select>
+          {voice.enabled && (
+            <button
+              className="icon cue-control"
+              disabled={!cue || !!p.playing}
+              aria-label={action}
+              title={action}
+              onClick={() => (voice.talking ? stop() : voice.play())}
+            >
+              {voice.talking ? <Pause /> : <Volume2 />}
+            </button>
+          )}
+        </div>
+      )}
       <Reading
         s={{ ...s, surah: lesson.surah, from: lesson.ayah, to: lesson.ayah }}
         t={t}
@@ -216,15 +232,17 @@ export function Example({ s, t, p, done }: { s: Settings; t: Translate; p: Studi
       </div>
       {cue && (
         <>
-          <LessonPanel example s={s} t={t} lesson={lesson} />
+          <LessonPanel example s={s} t={t} lesson={lesson} caption={voice.caption} />
+          {voice.failed && (
+            <small role="status">
+              {t(
+                'لم يبدأ الصوت. اضغط على «استمع للإرشاد» لإعادة المحاولة.',
+                'Audio could not start. Select “Hear cue” to try again.',
+              )}
+            </small>
+          )}
           <div className="rows">
-            {voice && !p.playing && (
-              <button className="link" onClick={() => (talking ? stop() : say())}>
-                {talking ? <Pause size={16} /> : <Volume2 size={16} />}
-                {talking ? t('أوقف الإرشاد', 'Stop cue') : t('استمع للإرشاد', 'Hear cue')}
-              </button>
-            )}
-            {(!talking || !lesson.referenceClipId) && (
+            {(!voice.talking || !lesson.referenceClipId) && (
               <ReferenceButton p={p} t={t} surah={lesson.surah} ayah={lesson.ayah} reason />
             )}
           </div>
@@ -245,9 +263,22 @@ export function Example({ s, t, p, done }: { s: Settings; t: Translate; p: Studi
         </details>
       )}
       <div className="rows">
-        {(stopped || cue) && (
+        {cue && (
           <button
             className="primary"
+            onClick={() => {
+              stop()
+              practice(lesson)
+            }}
+          >
+            {t('تدرّب على الآية', 'Practice this ayah')}
+          </button>
+        )}
+        {(stopped || cue) && (
+          <button
+            aria-label={t('جرّب مجددًا', 'Try again')}
+            title={t('جرّب مجددًا', 'Try again')}
+            className={cue ? 'link cue-retry' : 'primary'}
             onClick={() => {
               setStep(0)
               stop()
@@ -255,7 +286,7 @@ export function Example({ s, t, p, done }: { s: Settings; t: Translate; p: Studi
             }}
           >
             <RotateCcw size={16} />
-            {t('جرّب مجددًا', 'Try again')}
+            <span>{t('جرّب مجددًا', 'Try again')}</span>
           </button>
         )}
         <button className="outline" onClick={done}>

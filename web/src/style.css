@@ -1350,3 +1350,49 @@ main:has(.transport) .current .rosette:after {
     white-space: nowrap;
   }
 }
+
+.cue-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.cue-setting select {
+  margin-top: 0;
+  min-width: 0;
+  flex: 1;
+  max-width: 68%;
+  color: var(--ui);
+  text-overflow: ellipsis;
+}
+
+.cue-control {
+  color: var(--jade);
+  background: var(--soft);
+}
+@media (max-width: 490px) {
+  .modal:has(.example) h2 {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .example .cue-retry span {
+    display: none;
+  }
+  .example > .rows:last-child {
+    gap: 6px;
+  }
+  .example > .rows:last-child button {
+    padding-inline: 12px;
+  }
+  .cue-setting {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .cue-setting select {
+    padding-inline: 7px;
+    min-height: 44px;
+  }
+}

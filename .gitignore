@@ -19,3 +19,7 @@ private/
 *.key
 web/public/references/
 content/references.local.json
+
+# Approved example coaching assets only. Never include personal recordings.
+!web/src/guidance/madd.mp3
+!web/src/guidance/ghunnah.mp3

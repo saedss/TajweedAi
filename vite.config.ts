@@ -48,5 +48,17 @@ export default defineConfig({
       ],
     },
   },
-  build: { outDir: '../dist', emptyOutDir: true },
+  build: {
+    outDir: '../dist',
+    emptyOutDir: true,
+    // Cache spoken tips independently from UI releases. The static import
+    // still loads both clips before the app can be taken offline.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'example-guidance', test: /guidance\/[^/]+\.mp3/ }],
+        },
+      },
+    },
+  },
 })

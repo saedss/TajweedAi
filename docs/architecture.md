@@ -16,7 +16,7 @@ The [generated types](../contracts/generated.ts) describe the application bounda
 
 The [Nabr adapter](../server/providers/nabr.ts) maps upstream words and findings into [assessment observations](../shared/events.ts). The [policy](../shared/policy.ts) decides whether to track, defer, retain for review, report, ignore or interrupt. A word match is position evidence only. The live allowlist is empty. The separate example controller can exercise timed interventions with fictional IDs. Server reports never include simulated data.
 
-[Voice routing](../web/src/live.ts) and [server sideband](../server/providers/live.ts) are separate from the assessor. [The versioned tutor instructions and tools](../server/providers/tutor.ts) limit lesson context and permitted actions. Device speech in a guided example is restricted to explanatory prose. Real recitation playback uses an authorized recording only.
+[Voice routing](../web/src/live.ts) and [server sideband](../server/providers/live.ts) are separate from the assessor. [The versioned tutor instructions and tools](../server/providers/tutor.ts) limit lesson context and permitted actions. The [guided example](../web/src/guidance.ts) plays bundled English coaching clips or uses an on-device Arabic voice for ordinary guidance. It never opens a provider connection. Leaving for practice stops the cue and still requires separate consent. Real recitation playback uses an authorized recording only.
 
 ## Change boundaries
 

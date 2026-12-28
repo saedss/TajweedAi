@@ -134,22 +134,90 @@ test('manual bookmarks and a linked practice drill', async ({ page }) => {
   await expect(page.locator('#ayah-7')).toBeVisible()
 })
 
-test('example clock, one local spoken cue, suppression and no student data', async ({ page }) => {
+test('offline examples use complete embedded English cues without a device voice or student data', async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() => {
+    const cues: HTMLAudioElement[] = []
+    Object.assign(window, { cues })
+    Object.defineProperty(window, 'speechSynthesis', {
+      get: () => {
+        throw Error('English guidance must not query system voices')
+      },
+    })
+    window.Audio = class extends window.Audio {
+      constructor(src?: string) {
+        super(src)
+        cues.push(this)
+      }
+    }
+  })
+  await setup(page)
+  const requests: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/v1/sessions') || r.url().startsWith('https:')) requests.push(r.url())
+  })
+  const cues = () =>
+    page.evaluate(() =>
+      (window as unknown as { cues: HTMLAudioElement[] }).cues.map((a) => ({
+        local: a.src.startsWith('data:audio/mpeg;base64,'),
+        length: a.duration,
+        playing: !a.paused && a.currentTime > 0,
+        speed: a.playbackRate,
+      })),
+    )
+  await context.setOffline(true)
+  await button(page, 'Try an example').click()
+  await page.getByLabel('Event speed').selectOption('4')
+  await expect(page.locator('dialog .focus-word')).toBeVisible()
+  await expect(page.locator('.lesson')).toContainText('six counts')
+  await expect.poll(async () => (await cues())[0]?.playing).toBe(true)
+  const [madd] = await cues()
+  expect(madd.local).toBe(true)
+  expect(madd.length).toBeGreaterThan(6.8)
+  expect(madd.speed).toBe(1)
+  await button(page, 'Stop cue').click()
+  await expect(button(page, 'Hear cue')).toBeEnabled()
+  await page.getByLabel('Example scenario').selectOption('corrected')
+  await expect(page.getByText(/reader self-corrected/)).toBeVisible()
+  await page.getByLabel('Example scenario').selectOption('exam')
+  await expect(page.getByText(/Exam ended/)).toBeVisible()
+  await page.getByLabel('Example scenario').selectOption('uncertain')
+  await expect(page.getByText(/could not hear/)).toBeVisible()
+  expect(await cues()).toHaveLength(1)
+  await page.getByLabel('Example scenario').selectOption('ghunnah')
+  await expect(page.locator('.lesson')).toContainText('nasal sound')
+  await expect.poll(async () => (await cues())[1]?.playing).toBe(true)
+  expect((await cues())[1].length).not.toBe(madd.length)
+  await page.getByLabel('Example voice').selectOption('off')
+  expect((await cues())[1].playing).toBe(false)
+  await button(page, 'Try again').click()
+  await expect(page.locator('dialog .focus-word')).toBeVisible()
+  expect(await cues()).toHaveLength(2)
+  await button(page, 'Continue').click()
+  expect(requests).toEqual([])
+  expect(await page.evaluate(() => localStorage.getItem('riwaq.1.history'))).toBeNull()
+})
+
+test('Arabic tips use the selected local Arabic voice, cancel on close and respect captions', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const cues: string[] = []
     Object.assign(window, { cues })
     Object.defineProperty(window, 'speechSynthesis', {
       value: Object.assign(new EventTarget(), {
         getVoices: () => [
-          { localService: false, lang: 'en-US' },
-          { localService: true, lang: 'en-GB' },
+          { name: 'Albert', lang: 'en-US', localService: true, default: true },
+          { name: 'Cloud', lang: 'ar-EG', localService: false },
+          { name: 'Majed', lang: 'ar_001', localService: true },
+          { name: 'Majed Enhanced', lang: 'ar-001', localService: true },
         ],
-        speak: (u: { voice: { localService: boolean }; text: string; onend: () => void }) => {
-          if (!u.voice.localService) throw Error('Remote voice')
-          cues.push(u.text)
-          u.onend()
+        speak: (u: SpeechSynthesisUtterance) => {
+          cues.push(u.voice!.name + ' ' + u.text)
         },
-        cancel: () => {},
+        cancel: () => cues.push('stop'),
       }),
     })
     Object.defineProperty(window, 'SpeechSynthesisUtterance', {
@@ -158,28 +226,73 @@ test('example clock, one local spoken cue, suppression and no student data', asy
       },
     })
   })
-  await setup(page)
-  const requests: string[] = []
-  page.on('request', (r) => {
-    if (r.url().includes('/api/v1/sessions') || r.url().startsWith('https:')) requests.push(r.url())
-  })
+  await page.goto('/')
   const cues = () => page.evaluate(() => (window as unknown as { cues: string[] }).cues)
+  await button(page, 'جرّب مثالًا').click()
+  await page.getByLabel('سرعة الأحداث').selectOption('4')
+  const voices = page.getByLabel('صوت الإرشاد')
+  await expect(voices.locator('option')).toHaveCount(3)
+  await expect(voices).not.toContainText(/Cloud|Albert/)
+  await expect(button(page, 'أوقف الإرشاد')).toBeEnabled()
+  expect(await cues()).toHaveLength(1)
+  expect((await cues())[0]).toMatch(/^Majed Enhanced .*سِتَّ/)
+  expect((await cues())[0]).not.toContain('ٱلضَّآلِّينَ')
+  await voices.selectOption({ index: 1 })
+  await button(page, 'استمع للإرشاد').click()
+  expect((await cues())[2]).toMatch(/^Majed ج/)
+  await button(page, 'متابعة').click()
+  expect((await cues())[3]).toBe('stop')
+  await button(page, 'جرّب مثالًا').click()
+  await voices.selectOption('off')
+  await page.getByLabel('سرعة الأحداث').selectOption('4')
+  await expect(page.locator('dialog .focus-word')).toBeVisible()
+  expect(await cues()).toHaveLength(4)
+})
+
+test('Arabic stays captioned when the only Arabic voice requires a network service', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: Object.assign(new EventTarget(), {
+        getVoices: () => [
+          { name: 'Online only', lang: 'ar-SA', localService: false },
+          { name: 'Albert', lang: 'en-US', localService: true },
+        ],
+        speak: () => (document.body.dataset.leaked = 'yes'),
+      }),
+    })
+  })
+  await page.goto('/')
+  await button(page, 'جرّب مثالًا').click()
+  await page.getByLabel('سرعة الأحداث').selectOption('4')
+  await expect(page.locator('dialog .focus-word')).toBeVisible()
+  await expect(page.getByLabel('صوت الإرشاد')).toHaveValue('off')
+  await expect(page.locator('dialog .lesson')).toContainText('حركات')
+  await expect(page.locator('body')).not.toHaveAttribute('data-leaked', 'yes')
+})
+
+test('example leads to the right ayah and still requires separate connected consent', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/capabilities', (route) =>
+    route.fulfill({ json: { connected: true, tutor: true, reasons: [], rules: [], interruptible: [] } }),
+  )
+  await setup(page)
+  await expect(page.getByText('Self-practice or Nabr assessment')).toBeVisible()
   await button(page, 'Try an example').click()
   await page.getByLabel('Event speed').selectOption('4')
-  await expect(page.locator('dialog .focus-word')).toBeVisible()
-  expect(await cues()).toHaveLength(1)
-  expect((await cues())[0]).toContain('six counts')
-  expect((await cues())[0]).not.toContain('ٱلضَّآلِّينَ')
-  await page.getByLabel('Example scenario').selectOption('corrected')
-  await expect(page.getByText(/reader self-corrected/)).toBeVisible()
-  await page.getByLabel('Example scenario').selectOption('exam')
-  await expect(page.getByText(/Exam ended/)).toBeVisible()
-  await page.getByLabel('Example scenario').selectOption('uncertain')
-  await expect(page.getByText(/could not hear/)).toBeVisible()
-  expect(await cues()).toHaveLength(1)
-  await button(page, 'Continue').click()
-  expect(requests).toEqual([])
-  expect(await page.evaluate(() => localStorage.getItem('riwaq.1.history'))).toBeNull()
+  await expect(page.getByText(/Local simulation without Nabr or GPT-Live/)).toBeVisible()
+  await button(page, 'Practice this ayah').click()
+  await expect(page).toHaveURL(/#practice\/1\/7$/)
+  const remote = page.getByLabel('Connected assessment via Nabr')
+  await expect(remote).not.toBeChecked()
+  await remote.check()
+  await expect(page.getByText(/To talk with GPT-Live/)).toBeVisible()
+  await expect(button(page, 'Agree and start')).toBeVisible()
+  expect(
+    await page.evaluate(() => (window as unknown as { tracks: MediaStreamTrack[] }).tracks.length),
+  ).toBe(0)
 })
 
 test('learn a rule, switch coaching language and passage, reload, keyboard retry and page exit', async ({

@@ -99,11 +99,13 @@ export function message(issue: Issue, t: Translate) {
   }
 }
 export function Idle({
+  connected,
   start,
   example,
   t,
   reference,
 }: {
+  connected: boolean
   start: () => void
   example: () => void
   t: Translate
@@ -122,7 +124,9 @@ export function Idle({
       <div className="disclaimer">
         <span>
           <ShieldCheck size={16} />
-          {t('تدريب ذاتي · بلا تقييم آلي', 'Self-practice · no AI assessment')}
+          {connected
+            ? t('تدريب ذاتي أو تقييم عبر Nabr', 'Self-practice or Nabr assessment')
+            : t('تدريب ذاتي · بلا تقييم آلي', 'Self-practice · no AI assessment')}
         </span>
         <i />
         <button className="link" onClick={example}>

@@ -58,7 +58,16 @@ The retry range covers the whole numbered ayah. The client derives every Quran t
 
 ## Reference recordings
 
-**No licensed recitation is bundled.** The local example can speak explanatory prose through a local device voice. The learner's own in-memory replay remains independent.
+**No licensed recitation is bundled.** The learner's own in-memory replay remains independent.
+
+The simulated example uses [two fixed coaching tips](../web/src/guidance.ts) from revision 1 of the madd lāzim and ghunnah lessons. The English MP3s under `web/src/guidance/` are original synthetic speech created for Riwaq with OpenAI Sound using a catalog voice. The clips contain ordinary instructions only. Each was trimmed from a single studio take, converted to mono at 24 kHz, encoded as MP3 and checked against the displayed English caption. No learner recordings, reciter voice, verses, or private voice samples went into generation. Review the words and associated audio together with a teacher before production use. A new lesson revision disables these cues until checked again.
+
+| File | SHA-256 |
+| --- | --- |
+| `madd.mp3` | `c485f5d4d75da7ee159447c90eb501348a53ad4c6b6505fb8997b0b8d6310721` |
+| `ghunnah.mp3` | `381578357768f282a166c0be4121cede7c27fc500a06741675fcdacbf25bd075` |
+
+Arabic example speech stays on the device. The voice picker accepts only Arabic voices that the browser reports as local. Standard Arabic instructions include pronunciation marks. Egyptian coaching starts with captions when no Egyptian voice is installed. A learner can select another local Arabic voice or captions only. The choice stays in local browser settings per coaching language.
 
 Use one authorized human recording per complete numbered ayah, starting at time zero and ending at the file boundary. Verify the reciter's qualifications, reading, word boundaries and playback rights manually. Keep authorization evidence and names of reviewers in a restricted location outside the workspace. The importer checks the operator's declarations, format and file identity. It cannot determine recitation correctness, authenticity or rights from a WAV header.
 

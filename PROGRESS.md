@@ -22,6 +22,12 @@ Tested on macOS with Node 25.1.0, npm 11.6.2 and pinned Playwright 1.63.0. The s
 - Corrected mark crowding at the nonjoining alif boundary of 1:7 without changing the source. Adjusted the phone waveform and navigator, screen zoom and coaching controls. WebKit offline checks drove inline bundling of the worklet and direct PCM buffer replay.
 - Verified local startup with no database or vendor configuration. Guest capture and replay work after losing connectivity on an already loaded page. The app does not install a service worker for offline first launch.
 
+## Guided example audio follow-up
+
+- The first English voice enumerated in Chromium on macOS can be a novelty voice. The example now plays two locally bundled English coaching clips with matching captions. [Source notes and checksums](docs/content.md) distinguish these instructions from reciter audio. Arabic uses only local Arabic voices, with a selector, vocalized standard Arabic guidance and a captions-only option. No synthetic Arabic voice is saved.
+- The example identifies the local simulation and opens the selected ayah through **Practice this ayah**. Nabr remains opt-in. The start panel explains when GPT-Live becomes available and its separate consent step.
+- The build passed, as did 42 backend and domain tests with PostgreSQL, 38 browser cases and the Chromium and WebKit client integrations. After isolating the bundled voice assets for caching, all eight targeted browser cases passed, including the new remote-only Arabic fallback. Checked both spoken English tips and the mobile layouts. Live provider connections and physical iPhone playback were outside this regression run.
+
 ## Resume here
 
 1. Start at `npm ci && npm run dev`. Inspect [the local studio](http://127.0.0.1:5173) and confirm `/api/v1/capabilities` matches the intended configuration. Review [API contracts](docs/api.md) and [the iOS integration plan](docs/ios.md) before changing the protocol.
