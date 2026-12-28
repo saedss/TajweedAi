@@ -7,6 +7,8 @@ export interface TutorOptions {
   /** Only the sequence travels to our server. Local text gates playback. */
   cueSeq?: number
   cueText?: string
+  /** Prepare the local offer while Nabr finishes. Never send it before approval. */
+  cueConfirmed?: Promise<boolean>
   /** Check the active attempt, non-exam mode and stopped grading route. */
   active: () => boolean
   onStatus: (status: TutorStatus) => void
@@ -109,7 +111,7 @@ class CueAudio {
       analyser.getFloatTimeDomainData(samples)
       const now = performance.now()
       if (samples.some((value) => Math.abs(value) > 0.006)) lastSound = now
-      if (!this.ready || !lastSound || now - lastSound < 500) return
+      if (!this.ready || !lastSound || now - lastSound < 240) return
       // Allow a longer pause mid-sentence or a late transcript fragment.
       if (now - lastSound < 1800 && !matchesCue(this.transcript, this.expected)) return
       clearInterval(this.timer)
@@ -232,7 +234,7 @@ export function startTutor(options: TutorOptions): Tutor {
   }
   async function connect() {
     if (!current()) return close()
-    options.onStatus('connecting')
+    if (!options.cueConfirmed) options.onStatus('connecting')
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', leave)
     window.addEventListener('offline', failed)
@@ -350,7 +352,9 @@ export function startTutor(options: TutorOptions): Tutor {
         }
       })
     }
+    if (options.cueConfirmed && !(await options.cueConfirmed)) return close()
     if (!current()) return close()
+    if (options.cueConfirmed) options.onStatus('connecting')
     const offer = pc.localDescription?.sdp
     if (!offer) return close(true)
     posted = true

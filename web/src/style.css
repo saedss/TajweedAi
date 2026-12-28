@@ -1450,6 +1450,12 @@ main:has(.transport) .current .rosette:after {
   color: var(--text);
   line-height: 1.7;
 }
+.voice-feedback .cue-detail {
+  margin-block-start: 6px;
+  font-size: 15px;
+  text-wrap: balance;
+  color: var(--sub);
+}
 .voice-feedback p {
   font-family: 'Noto Sans Arabic Variable', sans-serif;
   font-size: clamp(18px, 2vw, 22px);

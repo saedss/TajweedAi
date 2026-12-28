@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { getWords } from '../../shared/content.ts'
 import { CorrectionPolicy, inRange, type Observation } from '../../shared/policy.ts'
 import type { AssessmentEvent, Location, Session } from '../../shared/events.ts'
+import { nabrDetail } from './nabr-detail.ts'
 
 const identifier = z.string().min(1).max(256)
 const word = z.object({
@@ -15,6 +16,12 @@ const word = z.object({
 const mistake = word.extend({
   letter: z.int().min(0).max(255),
   error_code: z.string().max(128).nullish(),
+})
+const letterMistake = mistake.extend({
+  // Optional hints are untrusted. An unsupported shape must leave the
+  // structured finding usable without forwarding any provider copy.
+  message: z.unknown().optional(),
+  speech_like: z.unknown().optional(),
 })
 const exitCode = z.int().min(0).max(9)
 const packet = z.discriminatedUnion('event', [
@@ -35,7 +42,7 @@ const packet = z.discriminatedUnion('event', [
     substituted_words: z.array(word).max(128),
     skipped_words: z.array(word).max(128),
     tajweed_mistakes: z.array(mistake).max(128),
-    letter_mistakes: z.array(mistake).max(128),
+    letter_mistakes: z.array(letterMistake).max(128),
   }),
 ])
 type Result = Extract<z.infer<typeof packet>, { event: 'TILAWA_RESULT' }>
@@ -91,7 +98,7 @@ const position = (word: Location) => word.ayah * 1000 + word.word
 // One upstream socket per attempt. Resuming after loss requires a new attempt.
 // No retransmission buffer or transparent reconnection across a consent boundary.
 export function createNabr(
-  input: Session,
+  input: Session & { arabicCues?: boolean },
   options: NabrOptions,
   connect = (url: URL) =>
     new WebSocket(url, { maxPayload: 128 * 1024, perMessageDeflate: false, handshakeTimeout: 8000 }),
@@ -224,13 +231,23 @@ export function createNabr(
         const code = m.error_code && /^[a-z0-9_]{1,64}$/.test(m.error_code) ? m.error_code : 'unknown'
         const rule = categories.get(code) ?? 'unknown'
         const letter = rule === 'shaddah' || rule === 'letter-or-vowel'
+        const quality =
+          totalFrames && (!activeFrames || noisyFrames > totalFrames / 2) ? 'poor' : 'unknown'
+        const articulation =
+          session.mode === 'live' &&
+          state === 'ready' &&
+          quality !== 'poor' &&
+          items === r.letter_mistakes &&
+          'message' in m
+            ? nabrDetail(location, code, m)
+            : undefined
         observe(location, 'finding', code, {
           rule: letter === (items === r.letter_mistakes) ? rule : 'unknown',
           phoneme: m.letter,
           evidence: {
             code,
-            quality:
-              totalFrames && (!activeFrames || noisyFrames > totalFrames / 2) ? 'poor' : 'unknown',
+            quality,
+            ...(articulation ? { articulation } : {}),
           },
         })
       }
@@ -298,7 +315,7 @@ export function createNabr(
       const url = new URL('wss://api.qurani.ai/v2')
       url.search = new URLSearchParams({
         api_key: options.apiKey,
-        lang: session.language === 'en' ? 'en' : 'ar',
+        lang: session.language === 'en' && !session.arabicCues ? 'en' : 'ar',
         audio_format: 'wav',
       }).toString()
       socket = connect(url)

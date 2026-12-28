@@ -18,6 +18,7 @@ type FinalSignal = 'dismiss' | 'restart' | 'unassessed' | 'provider-failure'
 type NabrScenario = {
   issue: 'letters_mismatch' | 'omission' | 'substitution' | 'tadeef_missed'
   liveShaddah?: boolean
+  sirat?: boolean
   final?: 'extra' | 'restart'
 }
 
@@ -41,7 +42,7 @@ async function loopbackNabr(
     const scenario = scenarios[index++]
     assert.ok(scenario, 'unexpected attempt')
     const id = 'attempt-' + index
-    const target = { chapter: 1, verse: 1, word: 2 }
+    const target = { chapter: 1, verse: scenario.sirat ? 6 : 1, word: 2 }
     const first = { ...target, word: 1 }
     function result(request_id: string, changes: object) {
       socket.send(
@@ -79,7 +80,17 @@ async function loopbackNabr(
               ? { substituted_words: [target] }
               : {
                   letter_mistakes: [
-                    { ...target, letter: 1, error_code: issue, message: 'untrusted provider text' },
+                    {
+                      ...target,
+                      letter: 1,
+                      error_code: issue,
+                      ...(scenario.sirat
+                        ? {
+                            message: 'لايمكن لفظ (حركة الكسر في حرف ص) في كلمة (الصِّرَاطَ) كـ (ضمة)',
+                            speech_like: 'الصِّرَاطَ',
+                          }
+                        : { message: 'untrusted provider text' }),
+                    },
                   ],
                 }
         result('grade', grade)
@@ -524,4 +535,21 @@ test('disputes block the omitted word before a pending tutor offer can use it', 
     assert.equal((await a.speak({ cueSeq: review.seq })).statusCode, 409)
     assert.equal(f.opened.length, 0)
   }
+})
+
+test('Nabr detail survives parking and the server sends only the short targeted tip to the voice', async (t) => {
+  const f = await fixture(t, { nabr: [{ issue: 'letters_mismatch', sirat: true }] })
+  const a = await f.create({ ...start, language: 'en' })
+  const { review } = await a.stream(a.report)
+  assert.deepEqual(review.evidence.articulation, { target: 'sad-kasra', heard: 'damma' })
+  const attemptId = a.report.attemptId
+  const parked = reportSchema.parse((await a.post('park', { attemptId })).json())
+  const cue = arabicCue(parked, parked.events)!
+  assert.equal(cue.seq, review.seq)
+  assert.match(cue.detail!, /ضمة بدلًا من كسرة الصاد/)
+  assert.doesNotMatch(JSON.stringify(parked), /لايمكن|speech_like|الصِّرَاطَ/)
+  assert.equal((await a.speak({ attemptId, cueSeq: cue.seq })).statusCode, 200)
+  assert.equal(f.opened.length, 1)
+  assert.equal(f.opened[0][3], 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَضُمَّهَا.')
+  assert.equal(f.opened[0][2], undefined)
 })

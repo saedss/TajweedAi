@@ -168,6 +168,42 @@
                     "unknown"
                   ]
                 },
+                "articulation": {
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "type": "string",
+                      "enum": [
+                        "sad",
+                        "sad-kasra",
+                        "sad-shadda",
+                        "ra",
+                        "ra-alif",
+                        "ta",
+                        "ta-fatha"
+                      ]
+                    },
+                    "heard": {
+                      "type": "string",
+                      "enum": [
+                        "sin",
+                        "taa",
+                        "fatha",
+                        "kasra",
+                        "damma",
+                        "long-a",
+                        "long-i",
+                        "long-u",
+                        "sukun",
+                        "undoubled"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ],
+                  "additionalProperties": false
+                },
                 "pending": {
                   "maxItems": 128,
                   "type": "array",

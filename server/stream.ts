@@ -11,8 +11,9 @@ export interface Assessment {
   dispose(): void
   boundary(ayah: number): void
 }
+type AssessmentSession = Session & { arabicCues?: boolean }
 export type AssessmentFactory = (
-  session: Session,
+  session: AssessmentSession,
   handlers: {
     onEvent: (event: AssessmentEvent) => void
     onError: (reason: string) => void
@@ -62,9 +63,18 @@ export class Route {
   private get attempt() {
     return this.report.attempts.at(-1)!
   }
-  private get context(): Session {
+  private get context(): AssessmentSession {
     const { id, attemptId, language, mode, surah, to } = this.report
-    return { id, attemptId, language, mode, surah, from: this.attempt.from, to }
+    return {
+      id,
+      attemptId,
+      language,
+      mode,
+      surah,
+      from: this.attempt.from,
+      to,
+      ...(this.report.arabicCues ? { arabicCues: true } : {}),
+    }
   }
 
   async open(factory: AssessmentFactory) {

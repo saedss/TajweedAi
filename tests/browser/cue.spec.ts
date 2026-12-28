@@ -77,3 +77,45 @@ for (const match of [true, false])
       expect(result.sentAudio).toBe(false)
     },
   )
+
+test('local offer stays silent and private when the final check rejects the cue', async ({ page }) => {
+  const { outputFiles } = await build({
+    entryPoints: ['web/src/live.ts'],
+    write: false,
+    bundle: true,
+    format: 'iife',
+    globalName: 'cueClient',
+  })
+  let posts = 0
+  await page.route('**/cue-hold', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<button>Test</button>' }),
+  )
+  await page.route('**/api/v1/**', (route) => {
+    posts++
+    return route.abort()
+  })
+  await page.goto('/cue-hold')
+  await page.addScriptTag({ content: outputFiles[0].text })
+  await page.evaluate(installVoicePeer, 'فَخِّمِ الصَّادَ')
+  await page.evaluate(() => {
+    document.querySelector('button')!.onclick = () => {
+      window.cueClient.startTutor({
+        sessionId: 's',
+        attemptId: 'a',
+        cueSeq: 2,
+        cueText: 'فَخِّمِ الصَّادَ',
+        cueConfirmed: Promise.resolve(false),
+        active: () => true,
+        onStatus: (s) => window.cueTest.statuses.push(s),
+        onAction: () => {
+          throw Error('unexpected action')
+        },
+      })
+    }
+  })
+  await page.getByRole('button').click()
+  await expect.poll(() => page.evaluate(() => window.cueTest.statuses)).toEqual(['closed'])
+  expect(await page.evaluate(() => window.cueTest.inputs.map((t) => t.readyState))).toEqual(['ended'])
+  expect(await page.evaluate(() => window.cueTest.played)).toBe(0)
+  expect(posts).toBe(0)
+})

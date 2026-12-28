@@ -140,9 +140,14 @@ function App() {
     window.scrollTo(0, 0)
   }
   useEffect(() => {
-    if (location.hash === '#live' || location.hash === '#keys') {
-      patch({ surah: 1, from: 1, to: 7, mode: 'live', hidden: false })
-      select(1)
+    const live = /^#live\/(\d{1,3})\/(\d{1,3})$/.exec(location.hash)
+    if (location.hash === '#live' || location.hash === '#keys' || live) {
+      const surah = live ? Number(live[1]) : 1
+      const from = live ? Number(live[2]) : 1
+      const passage = surahs.find((b) => b.id === surah && b.ayahs[from - 1])
+      if (!passage) return
+      patch({ surah, from, to: passage.ayahs.length, mode: 'live', hidden: false })
+      select(from)
       if (location.hash === '#keys' && location.origin === macOrigin) show('keys')
       history.replaceState(null, '', location.pathname)
       return
@@ -550,6 +555,11 @@ function App() {
                     </bdi>
                   )}
                 </div>
+                {cue.detail && (
+                  <div className="cue-detail" lang="ar" dir="rtl">
+                    {cue.detail}
+                  </div>
+                )}
                 <p lang="ar" dir="rtl">
                   {cue.text}
                 </p>

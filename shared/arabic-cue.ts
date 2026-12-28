@@ -1,10 +1,11 @@
 import type { AssessmentEvent, Location, Session } from './events.ts'
 import { inRange, interpretMadd } from './policy.ts'
+import { siratFeedback } from './sirat-feedback.ts'
 
-export type ArabicCue = { seq: number; text: string; location: Location }
+export type ArabicCue = { seq: number; text: string; location: Location; detail?: string }
 
 // Qurani.ai v2 codes at https://qurani.ai/en/docs/2-advanced-tools/qrc/streaming.
-// Only the server's category and code select prose. Keep word coordinates in
+// Only bounded categories and evidence select prose. Keep word coordinates in
 // the UI and never turn a phoneme index, verse or provider tip into speech.
 const prompts = new Map<string, string>([
   ['ghunnah:ghunna_extra', 'لَعَلَّ الْغُنَّةَ طَالَتْ قَلِيلًا. أَعِدْهَا مِنْ غَيْرِ إِطَالَةٍ.'],
@@ -62,7 +63,7 @@ function priority(rule: string | undefined, text: string) {
   return 4
 }
 
-type Candidate = { event: AssessmentEvent; text: string; rank: number; word: number }
+type Candidate = { event: AssessmentEvent; text: string; rank: number; word: number; detail?: string }
 
 /**
  * Return the earliest active word in reading order. Give one specific cue at
@@ -111,13 +112,20 @@ export function arabicCue(session: Session, events: AssessmentEvent[]): ArabicCu
       dismissed.has(word)
     )
       continue
-    const text = promptFor(event)
+    const tip = siratFeedback(event)
+    const text = tip?.text ?? promptFor(event)
     if (!text) continue
     // A repeat of the same report cannot acquire a second playback sequence.
-    const key = [word, event.rule, event.evidence.code].join(':')
+    const key = [word, event.rule, event.evidence.code, tip?.specific ? text : ''].join(':')
     if (seen.has(key)) continue
     seen.add(key)
-    active.set(key, { event, text, rank: priority(event.rule, text), word })
+    active.set(key, {
+      event,
+      text,
+      detail: tip?.detail,
+      rank: tip?.specific ? 5 : priority(event.rule, text),
+      word,
+    })
   }
   let first: Candidate | undefined
   for (const item of active.values()) {
@@ -125,5 +133,10 @@ export function arabicCue(session: Session, events: AssessmentEvent[]): ArabicCu
       first = item
   }
   if (!first) return
-  return { seq: first.event.seq, location: first.event.location, text: first.text }
+  return {
+    seq: first.event.seq,
+    location: first.event.location,
+    text: first.text,
+    ...(first.detail ? { detail: first.detail } : {}),
+  }
 }

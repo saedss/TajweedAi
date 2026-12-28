@@ -20,6 +20,16 @@ const location = z.strictObject({
   word: positive.max(255),
 })
 
+// A bounded presentation hint for 1:6:2. No free text, phoneme offset
+// conversion, confidence estimate or new grading decision is implied.
+export const articulationSchema = z.strictObject({
+  target: z.enum(['sad', 'sad-kasra', 'sad-shadda', 'ra', 'ra-alif', 'ta', 'ta-fatha']),
+  heard: z
+    .enum(['sin', 'taa', 'fatha', 'kasra', 'damma', 'long-a', 'long-i', 'long-u', 'sukun', 'undoubled'])
+    .optional(),
+})
+export type Articulation = z.infer<typeof articulationSchema>
+
 // 1-based Uthmani word IDs. Phonemes are indexes in a provider's own sequence.
 // The two clocks are arrival time relative to attempt start and optional audio span.
 export const assessmentEventSchema = z.strictObject({
@@ -49,6 +59,7 @@ export const assessmentEventSchema = z.strictObject({
     site: z.enum(['first-alif', 'final-ya', 'doubled-nun']).optional(),
     relativeCounts: z.number().positive().optional(),
     quality: z.enum(['clear', 'poor', 'unknown']).optional(),
+    articulation: articulationSchema.optional(),
     pending: z.array(location).max(128).optional(),
   }),
   confidence: z.number().min(0).max(1).optional(),

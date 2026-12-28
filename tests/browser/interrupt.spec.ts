@@ -9,11 +9,16 @@ declare global {
   }
 }
 
-for (const kind of ['letter', 'tajweed'] as const)
+for (const kind of ['letter', 'tajweed', 'sirat'] as const)
   test(
-    'immediate formal Arabic correction during continuous recitation, then cancel on retry (' + kind + ')',
+    'immediate formal Arabic correction during continuous recitation, then cancel on retry (' +
+      kind +
+      ')',
     async ({ page }, testInfo) => {
-      const arabic = kind === 'tajweed'
+      const arabic = kind !== 'letter'
+      const specific = kind === 'sirat'
+      const ayah = specific ? 6 : 1
+      const word = specific ? 'ٱلصِّرَٰطَ' : 'ٱللَّهِ'
       if (arabic) await page.setViewportSize({ width: 390, height: 844 })
       const lang = (ar: string, en: string) => (arabic ? ar : en)
 
@@ -23,7 +28,7 @@ for (const kind of ['letter', 'tajweed'] as const)
         id: randomUUID(),
         attemptId,
         surah: 1,
-        from: 1,
+        from: ayah,
         to: 7,
         mode: 'live',
         consent: true,
@@ -37,11 +42,12 @@ for (const kind of ['letter', 'tajweed'] as const)
         events: [],
         disputes: [],
         attempts: [
-          { id: attemptId, previousId: null, from: 1, startedAt, durationMs: 0, status: 'new' },
+          { id: attemptId, previousId: null, from: ayah, startedAt, durationMs: 0, status: 'new' },
         ],
       }
-      const caption =
-        kind === 'letter'
+      const caption = specific
+        ? 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَفْتَحْهَا.'
+        : kind === 'letter'
           ? 'رَاجِعْ حُرُوفَ الْكَلِمَةِ وَحَرَكَاتِهَا، ثُمَّ أَعِدْهَا بِتَأَنٍّ.'
           : 'لَعَلَّ التَّفْخِيمَ زَادَ هُنَا. جَرِّبْ أَنْ تُرَقِّقَ الْحَرْفَ قَلِيلًا.'
       const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -74,12 +80,21 @@ for (const kind of ['letter', 'tajweed'] as const)
             arabicCues: true,
             mode: 'live',
             surah: 1,
-            from: 1,
+            from: ayah,
           })
         }
         if (path.endsWith('/park')) {
           expect(req.postDataJSON()).toEqual({ attemptId: attempt.id })
           expect(await tracks()).toEqual(session.attempts.map(() => 'ended'))
+          if (specific) {
+            // Hold finalization until the immediate caption and local silent offer
+            // exist. No tutor request or audio can escape during this hold.
+            await expect(page.locator('.voice-feedback p')).toHaveText(caption)
+            await expect(page.locator('.cue-detail')).toContainText('فتحة بدلًا من كسرة الصاد')
+            await expect.poll(() => page.evaluate(() => window.cueTest.inputs.length)).toBe(parked + 1)
+            expect(calls).toBe(parked)
+            expect(await played()).toBe(parked)
+          }
           parked++
           attempt.status = 'ended'
         }
@@ -103,13 +118,13 @@ for (const kind of ['letter', 'tajweed'] as const)
           return route.fulfill({ json: { active: true } })
         }
         if (path.endsWith('/retry')) {
-          expect(req.postDataJSON()).toEqual({ attemptId, ayah: 1 })
+          expect(req.postDataJSON()).toEqual({ attemptId, ayah })
           retried++
           session.attemptId = randomUUID()
           session.attempts.push({
             id: session.attemptId,
             previousId: attemptId,
-            from: 1,
+            from: ayah,
             startedAt,
             durationMs: 0,
             status: 'new',
@@ -140,12 +155,17 @@ for (const kind of ['letter', 'tajweed'] as const)
             timeMs: attempt.durationMs,
             provider: 'nabr',
             version: 'v2',
-            location: { surah: 1, ayah: 1, word: count === 3 ? 1 : 2 },
+            location: { surah: 1, ayah, word: count === 3 ? 1 : 2 },
             pause: 'unknown',
             observation: aligned ? 'aligned' : 'finding',
             decision: aligned ? 'track' : 'review',
             reason: aligned ? 'position-only' : 'unvalidated',
-            evidence: { code: aligned ? 'confirmed' : 'letters_mismatch' },
+            evidence: {
+              code: aligned ? 'confirmed' : 'letters_mismatch',
+              ...(specific && count === 6
+                ? { articulation: { target: 'sad-kasra', heard: 'fatha' } }
+                : {}),
+            },
             ...(aligned ? {} : { rule: 'letter-or-vowel' }),
           }
           if (!aligned) session.events.push(event)
@@ -204,7 +224,11 @@ for (const kind of ['letter', 'tajweed'] as const)
           },
         })
       })
-      await page.goto('/#live')
+      await page.goto(specific ? '/#live/1/6' : '/#live')
+      if (specific) {
+        await expect(page.locator('.ayah')).toHaveCount(2)
+        await expect(page.locator('#ayah-6')).toBeVisible()
+      }
       if (!arabic) await page.locator('.language').click()
       await button(lang('ابدأ التلاوة', 'Start reciting')).click()
       await page.getByRole('checkbox', { name: /Nabr/ }).check()
@@ -222,8 +246,8 @@ for (const kind of ['letter', 'tajweed'] as const)
       const skip = button(lang('تخطّ الإرشاد', 'Skip cue'))
       await expect(skip).toBeVisible()
       await expect(page.locator('.voice-feedback p')).toHaveText(caption)
-      await expect(page.locator('.voice-feedback .target')).toHaveText('ٱللَّهِ')
-      await expect(page.locator('#focus-word')).toHaveText('ٱللَّهِ')
+      await expect(page.locator('.voice-feedback .target')).toHaveText(word)
+      await expect(page.locator('#focus-word')).toHaveText(word)
       expect(frames).toBeGreaterThanOrEqual(6)
       expect(frames).toBeLessThan(10)
       const cardReadable = () =>
@@ -236,6 +260,19 @@ for (const kind of ['letter', 'tajweed'] as const)
       await page.screenshot({ path: testInfo.outputPath('correction.png') })
       await expect.poll(() => played(), { timeout: 9000 }).toBe(1)
       await expect(page.locator('.meter strong')).toHaveText(lang('متوقّف مؤقتًا', 'Paused'))
+      if (specific) {
+        const timing = await page.evaluate(() =>
+          ['pause', 'request', 'playback'].map(
+            (stage) =>
+              performance.getEntriesByName('riwaq:live-finding-to-' + stage).at(-1)?.duration ?? -1,
+          ),
+        )
+        expect(timing[0]).toBeGreaterThanOrEqual(0)
+        expect(timing[0]).toBeLessThan(450)
+        expect(timing[1]).toBeGreaterThanOrEqual(timing[0])
+        expect(timing[2]).toBeGreaterThan(timing[1])
+        console.log('Simulated finding to pause, request, playback (ms)', timing.map(Math.round))
+      }
       expect(calls).toBe(1)
       expect(parked).toBe(1)
       expect(closed).toBe(1)

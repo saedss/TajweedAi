@@ -272,6 +272,12 @@ export interface components {
                     relativeCounts?: number;
                     /** @enum {string} */
                     quality?: "clear" | "poor" | "unknown";
+                    articulation?: {
+                        /** @enum {string} */
+                        target: "sad" | "sad-kasra" | "sad-shadda" | "ra" | "ra-alif" | "ta" | "ta-fatha";
+                        /** @enum {string} */
+                        heard?: "sin" | "taa" | "fatha" | "kasra" | "damma" | "long-a" | "long-i" | "long-u" | "sukun" | "undoubled";
+                    };
                     pending?: {
                         surah: number;
                         ayah: number;
@@ -333,6 +339,12 @@ export interface components {
                 relativeCounts?: number;
                 /** @enum {string} */
                 quality?: "clear" | "poor" | "unknown";
+                articulation?: {
+                    /** @enum {string} */
+                    target: "sad" | "sad-kasra" | "sad-shadda" | "ra" | "ra-alif" | "ta" | "ta-fatha";
+                    /** @enum {string} */
+                    heard?: "sin" | "taa" | "fatha" | "kasra" | "damma" | "long-a" | "long-i" | "long-u" | "sukun" | "undoubled";
+                };
                 pending?: {
                     surah: number;
                     ayah: number;
@@ -455,6 +467,12 @@ export interface components {
                     relativeCounts?: number;
                     /** @enum {string} */
                     quality?: "clear" | "poor" | "unknown";
+                    articulation?: {
+                        /** @enum {string} */
+                        target: "sad" | "sad-kasra" | "sad-shadda" | "ra" | "ra-alif" | "ta" | "ta-fatha";
+                        /** @enum {string} */
+                        heard?: "sin" | "taa" | "fatha" | "kasra" | "damma" | "long-a" | "long-i" | "long-u" | "sukun" | "undoubled";
+                    };
                     pending?: {
                         surah: number;
                         ayah: number;

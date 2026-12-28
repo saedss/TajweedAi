@@ -254,3 +254,72 @@ test('spoken guidance distinguishes added and missing sounds without inferring a
   assert.match(speak('omission', 'omission'), /تجاوزت كلمة/)
   assert.match(speak('substitution', 'substitution'), /كلمة حلت محل أخرى/)
 })
+
+const sirat: AssessmentEvent = {
+  ...review,
+  location: { surah: 1, ayah: 6, word: 2 },
+  rule: 'letter-or-vowel',
+  evidence: { code: 'letters_mismatch' },
+}
+test('a phoneme index alone never diagnoses a letter or vowel on 1:6:2', () => {
+  const fallback = arabicCue(live, [sirat])!
+  assert.match(fallback.detail!, /لم يتحدّد/)
+  assert.match(unmarked(fallback.text), /اكسر الصاد المشددة وافتح الراء والطاء/)
+  for (const phoneme of [undefined, 0, 1, 5, 9, 255]) {
+    assert.deepEqual(arabicCue(live, [{ ...sirat, phoneme }]), fallback)
+  }
+  const other = arabicCue(live, [{ ...sirat, location: { ...sirat.location, ayah: 7, word: 1 } }])!
+  assert.equal(other.detail, undefined)
+  assert.notEqual(other.text, fallback.text)
+  assert.equal(arabicCue({ ...live, mode: 'exam' }, [sirat]), undefined)
+})
+test('explicit sound contrasts are isolated to the correct location, word and active attempt', () => {
+  const specific: AssessmentEvent = {
+    ...sirat,
+    seq: 2,
+    evidence: { ...sirat.evidence, articulation: { target: 'sad-kasra', heard: 'fatha' } },
+  }
+  const cue = arabicCue(live, [sirat, specific])!
+  assert.equal(cue.seq, 2)
+  assert.match(cue.detail!, /فتحة بدلًا من كسرة الصاد/)
+  assert.equal(cue.text, 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَفْتَحْهَا.')
+  assert.ok(!JSON.stringify(cueSession(cue.text)).includes(getWords(1, 6)[1]))
+  assert.equal(arabicCue(live, [specific, { ...specific, seq: 3 }])?.seq, 2)
+  assert.equal(arabicCue(live, [specific, { ...specific, seq: 3, observation: 'dismissed' }]), undefined)
+  assert.equal(arabicCue(live, [{ ...specific, attemptId: 'previous' }]), undefined)
+  assert.equal(
+    arabicCue(live, [{ ...specific, evidence: { ...specific.evidence, quality: 'poor' } }]),
+    undefined,
+  )
+  assert.equal(
+    arabicCue(live, [{ ...specific, location: { ...specific.location, word: 3 } }])?.detail,
+    undefined,
+  )
+  const extra = arabicCue(live, [
+    { ...specific, evidence: { ...specific.evidence, code: 'letters_extra' } },
+  ])
+  assert.match(extra!.detail!, /لم يتحدّد/)
+})
+test('teaching scripts name the expected consonant or vowel, with no phonetic claims at a full stop', () => {
+  const cases: [NonNullable<AssessmentEvent['evidence']['articulation']>, RegExp][] = [
+    [{ target: 'sad', heard: 'sin' }, /صاد مفخمة، لا سين/],
+    [{ target: 'sad-kasra', heard: 'damma' }, /اكسر الصاد المشددة، ولا تضمها/],
+    [{ target: 'sad-kasra', heard: 'long-i' }, /اكسر الصاد دون مد/],
+    [{ target: 'ra', heard: 'kasra' }, /افتح الراء وفخمها/],
+    [{ target: 'ra-alif', heard: 'fatha' }, /مد الألف بعد الراء حركتين/],
+    [{ target: 'ta', heard: 'taa' }, /طاء مفخمة، لا تاء/],
+    [{ target: 'ta-fatha', heard: 'damma' }, /افتح الطاء ولا تضمها/],
+  ]
+  for (const [articulation, pattern] of cases) {
+    const event = { ...sirat, evidence: { ...sirat.evidence, articulation } }
+    const cue = arabicCue(live, [event])!
+    assert.match(unmarked(cue.text), pattern)
+    assert.doesNotMatch(cue.text, /[a-z0-9]/i)
+    assert.ok(cueSession(cue.text).input.length)
+    if (['ta-fatha', 'ra-alif'].includes(articulation.target)) {
+      assert.match(arabicCue(live, [{ ...event, pause: 'stop' }])!.detail!, /لم يتحدّد/)
+    }
+  }
+  const shadda = arabicCue(live, [{ ...sirat, rule: 'shaddah', evidence: { code: 'tadeef_missed' } }])!
+  assert.match(unmarked(shadda.text), /شدد الصاد مع الكسر/)
+})

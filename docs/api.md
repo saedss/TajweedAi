@@ -31,9 +31,11 @@ A connected request body can look like this.
 
 The client must explicitly explain recipients and collect consent before setting either consent flag. Local practice and the guided demonstration never call these session endpoints.
 
-The optional capability `arabicCues` advertises experimental one-way voice reminders in Standard Arabic. Voice selection and instructions stay on the server. The validated grading list is still `interruptible`. Only after separate consent, send `arabicCues: true` on a Live coach start. On the first eligible live review finding, coalesce related messages for up to 120 ms. Stop the mic immediately, even mid-ayah. Park the attempt, recheck the updated events and send `cueSeq` alongside `attemptId`, `consent: true` and the WebRTC offer to the tutor endpoint. The server rejects disputed, stale, invented and repeated prompts. A recorded attempt `cueSeq` means a one-shot request was reserved, not that speech played. Omit the field for a separately authorized question. Use Retry for any subsequent capture after parking.
+The optional capability `arabicCues` advertises experimental one-way voice reminders in Standard Arabic. Voice selection and instructions stay on the server. The validated grading list is still `interruptible`. Only after separate consent, send `arabicCues: true` on a Live coach start. On the first eligible live review finding, coalesce related messages for up to 40 ms. Stop the mic immediately, even mid-ayah. Park the attempt, recheck the updated events and send `cueSeq` alongside `attemptId`, `consent: true` and the WebRTC offer to the tutor endpoint. The server rejects disputed, stale, invented and repeated prompts. A recorded attempt `cueSeq` means a one-shot request was reserved, not that speech played. Omit the field for a separately authorized question. Use Retry for any subsequent capture after parking.
 
 The optional `localSettings` flag is specific to the [private Mac launcher](keychain.md). The local credential form and its loopback-only endpoint are outside the portable API.
+
+An optional `evidence.articulation` contains a bounded `target` and optional `heard` for a tentative live review at 1:6:2. The [presentation mapping](providers.md#opt-in-arabic-feedback-on-a-private-mac) uses `ta` for ط and `taa` for ت. These fields carry no confidence or grading authority. An absent contrast does not imply a correct reading. Keep the word intact and never map a phoneme index to Arabic text directly.
 
 ## Socket protocol
 

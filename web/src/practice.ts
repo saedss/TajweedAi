@@ -39,6 +39,7 @@ type Run = {
   cue?: ArabicCue & { status: 'checking' | 'connecting' | 'speaking' | 'error' | 'closed' }
   announcement?: Tutor
   cueTimer?: number
+  findingAt?: number
   stopSignal?: () => void
   drainUntil?: number
   nextCue?: ArabicCue
@@ -94,6 +95,7 @@ export function usePractice(save: (p: Practice) => void) {
     clearTimeout(r.cueTimer)
     r.cueTimer = undefined
     r.nextCue = undefined
+    r.findingAt = undefined
   }
   function release() {
     const r = run.current
@@ -252,7 +254,8 @@ export function usePractice(save: (p: Practice) => void) {
   }
   // Stop the microphone first. Only a finalized, still-matching attempt may
   // request one-way speech. No microphone or grader is shared with GPT-Live.
-  async function announce(r: Run, session: Session, requested: ArabicCue) {
+  function announce(r: Run, session: Session, requested: ArabicCue) {
+    const findingAt = r.findingAt ?? performance.now()
     const socket = r.socket
     r.socket = undefined
     release()
@@ -265,6 +268,13 @@ export function usePractice(save: (p: Practice) => void) {
     // Local attention sound only after capture has stopped. The checked
     // speech follows once Nabr finalizes and GPT-Live returns the clip.
     r.stopSignal = signalPause()
+    // Local timing only. No recitation, report content, word or identifier.
+    function measure(stage: string) {
+      const name = 'riwaq:live-finding-to-' + stage
+      performance.clearMeasures(name)
+      performance.measure(name, { start: findingAt, end: performance.now() })
+    }
+    measure('pause')
     const current = () =>
       run.current === r &&
       r.cue === prompt &&
@@ -280,26 +290,45 @@ export function usePractice(save: (p: Practice) => void) {
       prompt.status = error ? 'error' : 'closed'
       move('paused')
     }
-    try {
-      const report = await api.park(session)
-      if (!current()) return
-      r.session = report
-      r.events = report.events
-      const fresh = arabicCue({ ...report, from: report.attempts.at(-1)!.from }, report.events)
-      if (
-        !current() ||
-        report.finishedAt ||
-        !report.arabicCues ||
-        fresh?.seq !== prompt.seq ||
-        fresh.text !== prompt.text ||
-        report.disputes.some((d) => d.seq === prompt.seq)
-      ) {
-        skipCue()
-        return
+    async function verify() {
+      try {
+        const report = await api.park(session)
+        if (!current()) return false
+        if (report.id !== session.id || report.attemptId !== session.attemptId) {
+          skipCue()
+          return false
+        }
+        r.session = report
+        r.events = report.events
+        const fresh = arabicCue({ ...report, from: report.attempts.at(-1)!.from }, report.events)
+        if (
+          !current() ||
+          report.finishedAt ||
+          !report.arabicCues ||
+          fresh?.seq !== prompt.seq ||
+          fresh.text !== prompt.text ||
+          fresh.detail !== prompt.detail ||
+          report.disputes.some((d) => d.seq === prompt.seq)
+        ) {
+          skipCue()
+          return false
+        }
+        return true
+      } catch {
+        done(true)
+        return false
+      } finally {
+        socket?.close()
       }
+    }
+    // Overlap local WebRTC preparation with the final Nabr check. Only the
+    // synthetic silent track exists here. No OpenAI call until both are ready.
+    const cueConfirmed = verify()
+    try {
       r.announcement = startTutor({
-        sessionId: report.id,
-        attemptId: report.attemptId,
+        sessionId: session.id,
+        attemptId: session.attemptId,
+        cueConfirmed,
         cueSeq: prompt.seq,
         cueText: prompt.text,
         active: current,
@@ -307,6 +336,7 @@ export function usePractice(save: (p: Practice) => void) {
           if (!current()) return
           if (status === 'closed' || status === 'error') done(status === 'error')
           else if (status === 'speaking' || status === 'connecting') {
+            measure(status === 'speaking' ? 'playback' : 'request')
             prompt.status = status
             refresh()
           }
@@ -315,8 +345,6 @@ export function usePractice(save: (p: Practice) => void) {
       })
     } catch {
       done(true)
-    } finally {
-      socket?.close()
     }
   }
   function checkCue(r: Run, session: Session, ended = false) {
@@ -324,6 +352,7 @@ export function usePractice(save: (p: Practice) => void) {
       return
     const proposed = arabicCue({ ...session, from: session.attempts.at(-1)!.from }, r.events)
     if (!proposed) return cancelPending(r)
+    r.findingAt ??= performance.now()
     r.nextCue = proposed
     // One result can contain a batch of letter and Tajweed messages. Allow
     // them to settle without waiting for silence, more PCM or an ayah end.
@@ -340,10 +369,10 @@ export function usePractice(save: (p: Practice) => void) {
         !r.nextCue
       )
         return
-      void announce(r, session, r.nextCue)
+      announce(r, session, r.nextCue)
     }
     if (ended) fire()
-    else r.cueTimer = window.setTimeout(fire, 120)
+    else r.cueTimer = window.setTimeout(fire, 40)
   }
   function capture(samples: Int16Array) {
     const r = run.current
