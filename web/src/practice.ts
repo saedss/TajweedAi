@@ -1,0 +1,218 @@
+import { useEffect, useRef, useState } from 'react'
+import { api, type Observation, type Session } from '../../contracts/client.ts'
+import { Microphone, Playback, level } from './audio.ts'
+import { wav } from './pcm.ts'
+import type { Settings, Practice, Take } from './preferences.ts'
+
+type Phase='idle'|'opening'|'check'|'connecting'|'recording'|'paused'|'boundary'|'finalizing'|'complete'
+type Run={
+  id:string; start:number; parent?:string; peeks:number; ayah:number
+  options:Settings; takes:Take[]; audio:Int16Array[][]; session?:Session
+  mic?:Microphone; socket?:ReturnType<typeof api.stream>; packet:Int16Array[]
+  events:Observation[]; ms:number; online:boolean; lastSound:number; expire?:number
+}
+const uuid=()=>crypto.randomUUID()
+const blank=():Run=>({id:uuid(),start:Date.now(),peeks:0,ayah:1,options:null!,takes:[],audio:[],events:[],ms:0,packet:[],online:false,lastSound:0})
+export type Issue='mic'|'quiet'|'lost'|'network'|'playback'|'limit'|'unsupported'|'expired'|'withdrawn'|null
+export function usePractice(save:(p:Practice)=>void) {
+  const run=useRef<Run>(blank())
+  const player=useRef(new Playback())
+  const [phase,setPhase]=useState<Phase>('idle')
+  const phaseRef=useRef<Phase>('idle')
+  const move=(p:Phase)=>{phaseRef.current=p;setPhase(p)}
+  const [issue,warn]=useState<Issue>(null)
+  const [energy,setEnergy]=useState(0)
+  const [playing,setPlaying]=useState<string>()
+  const [,tick]=useState(0)
+  function refresh(){tick(v=>v+1)}
+  function silence(){player.current.stop();setPlaying(undefined)}
+  function release(){
+    const r=run.current
+    r.mic?.stop()
+    r.mic=undefined
+    r.packet=[]
+    setEnergy(0)
+  }
+  function reset(){
+    const old=run.current
+    silence()
+    release()
+    clearTimeout(old.expire)
+    old.socket?.close()
+    old.audio=[]
+    run.current=blank()
+    warn(null)
+    move('idle')
+  }
+  function pause(boundary=false){
+    const r=run.current
+    release()
+    if(boundary)r.socket?.boundary(r.ayah)
+    r.socket?.pause()
+    if(issue==='quiet')warn(null)
+    move(boundary?'boundary':'paused')
+  }
+  function interrupt(reason:Issue) {
+    const r=run.current
+    silence()
+    if(phaseRef.current==='complete'){r.audio=[];refresh();return}
+    if(['idle','finalizing'].includes(phaseRef.current)) return
+    if(!r.takes.length && !r.session){ reset();warn(reason);return }
+    pause()
+    r.socket?.close()
+    r.socket=undefined
+    warn(reason)
+  }
+  useEffect(()=>{
+    const hide=()=>{if(document.hidden)interrupt('lost')}
+    const offline=()=>{if(run.current.online)interrupt('network')}
+    const leave=()=>{reset()}
+    document.addEventListener('visibilitychange',hide)
+    window.addEventListener('offline',offline)
+    window.addEventListener('pagehide',leave)
+    return ()=>{
+      document.removeEventListener('visibilitychange',hide)
+      window.removeEventListener('offline',offline)
+      window.removeEventListener('pagehide',leave)
+      leave()
+    }
+  },[])
+  async function finish(){
+    if(['idle','finalizing','complete'].includes(phaseRef.current))return
+    const r=run.current
+    release()
+    silence()
+    move('finalizing')
+    clearTimeout(r.expire)
+    const socket=r.socket
+    r.socket=undefined
+    if(r.online && r.session){
+      try{
+        r.session=await api.finish(r.session,r.peeks)
+        r.events=r.session.events
+      }catch{if(r===run.current)warn('network')}
+      finally{socket?.close()}
+      if(r!==run.current)return
+    }else if(!r.online && r.ms){
+      const {surah,from,to,mode}=r.options
+      save({id:r.id,parent:r.parent,surah,from,to,mode,date:r.start,takes:r.takes.filter(t=>t.ms>0),peeks:r.peeks})
+    }
+    if(!r.ms && !r.session){reset();return}
+    r.expire=window.setTimeout(()=>{if(run.current===r){silence();r.audio=[];warn('expired')}},5*60*1000)
+    move('complete')
+  }
+  function take(ayah:number){
+    const r=run.current
+    r.ayah=ayah
+    r.takes.push({id:r.session?.attemptId??uuid(),parent:r.takes.at(-1)?.id??r.parent,ayah,through:ayah,ms:0})
+    r.audio.push([])
+  }
+  function navigate(ayah:number){
+    const r=run.current
+    r.ayah=ayah
+    const t=r.takes.at(-1)
+    if(t)t.through=ayah
+    refresh()
+  }
+  function capture(samples:Int16Array){
+    const r=run.current
+    const power=level(samples)
+    if(phaseRef.current==='check'){setEnergy(power);return}
+    if(phaseRef.current!=='recording')return
+    const active=r.takes.at(-1)!
+    if(power>.08)r.lastSound=r.ms
+    r.audio.at(-1)!.push(samples)
+    r.ms+=20;active.ms+=20
+    if(r.ms%80===0){
+      setEnergy(power)
+      warn(r.ms-r.lastSound>2500?'quiet':null)
+      refresh()
+    }
+    if (r.online && r.socket){
+      r.packet.push(samples)
+      if(r.packet.length===10){
+        const packet=wav(r.packet)
+        r.packet=[]
+        r.socket.send(packet)
+      }
+    }
+    if(r.ms>=15*60*1000){warn('limit');void finish()}
+  }
+  async function open(after:()=>void) {
+    const r=run.current
+    silence();release();warn(null)
+    move('opening')
+    const mic=r.mic=new Microphone(capture,()=>{if(r.mic===mic)interrupt('lost')})
+    try{
+      await mic.open()
+      if(r===run.current && r.mic===mic)after()
+    }catch(e){
+      if(r!==run.current||r.mic!==mic)return
+      interrupt(e instanceof Error && e.message==='unsupported'?'unsupported':'mic')
+    }
+  }
+  async function route(retry=false){
+    const r=run.current
+    const mic=r.mic
+    if(!r.online || (r.socket && !retry)){
+      if(!r.takes.length||retry)take(r.ayah)
+      r.socket?.resume()
+      move('recording')
+      return
+    }
+    move('connecting')
+    const old=r.socket
+    r.socket=undefined
+    const {surah,mode,to,coach}=r.options
+    const active=()=>r===run.current && r.mic===mic && phaseRef.current==='connecting'
+    try{
+      const session=r.session?await api.retry(r.session,r.ayah):
+        await api.start({surah,mode,from:r.ayah,to,language:coach,consent:true})
+      if(!active()){void api.finish(session).catch(()=>{});return}
+      r.session=session
+      r.events=[...session.events]
+      const socket=r.socket=api.stream(session,{
+        ready:()=>{if(active() && socket===r.socket){take(r.ayah);move('recording')}},
+        event:e=>{
+          if(socket!==r.socket||r!==run.current||e.attemptId!==session.attemptId)return
+          r.events.push(e)
+          if(e.observation==='aligned' && phaseRef.current==='recording')navigate(e.location.ayah)
+          else refresh()
+        },
+        ended:()=>{if(r===run.current && socket===r.socket)void finish()},
+        lost:()=>{if(r===run.current&&socket===r.socket)interrupt('network')}
+      })
+    }catch{if(active())interrupt('network')}
+    finally{old?.close()}
+  }
+  function start(options:Settings,ayah:number,online:boolean,check:boolean,parent?:string){
+    reset()
+    const r=run.current
+    Object.assign(r,{options,ayah,online,parent})
+    r.expire=window.setTimeout(()=>{if(run.current===r){warn('limit');void finish()}},15*60*1000)
+    void open(()=>{if(check)move('check');else void route()})
+  }
+  function resume(retry=false,ayah=run.current.ayah){
+    const r=run.current
+    r.ayah=ayah
+    if(r.takes.length>=30 && retry){warn('limit');return}
+    if(r.mic && phaseRef.current==='recording'){
+      r.packet=[]
+      r.socket?.pause()
+      void route(true)
+    }else void open(()=>void route(retry))
+  }
+  function play(source:string|number){
+    if(!['paused','boundary','complete','idle'].includes(phaseRef.current))return
+    if(playing===String(source)){silence();return}
+    const audio=typeof source==='string'?source:run.current.audio[source]
+    if(!audio?.length)return
+    setPlaying(String(source))
+    player.current.play(audio,error=>{setPlaying(undefined);if(error)warn('playback')})
+  }
+  const r=run.current
+  return {r,phase,issue,energy,playing,play,silence,pause,reset,start,resume,finish,navigate,
+    checked:()=>route(),peek:()=>{r.peeks++;refresh()},closeRoute:()=>{r.socket?.close();r.socket=undefined},
+    withdraw:()=>{r.socket?.close();r.socket=undefined;warn('withdrawn');void finish()}}
+}
+export type Studio=ReturnType<typeof usePractice>

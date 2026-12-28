@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "reading": "Ḥafṣ ʿan ʿĀṣim",
+  "path": "al-Shāṭibiyyah",
+  "items": [
+    {
+      "id": "madd-lazim",
+      "revision": 1,
+      "surah": 1, "ayah": 7, "word": 9,
+      "site": "first-alif",
+      "context": "stop-or-join",
+      "alternatives": [6],
+      "retry": { "firstWord": 1, "lastWord": 9 },
+      "sources": ["https://quranpedia.app/books/b11301/s10.html"],
+      "title": {
+        "ar": "المدّ اللازم الكلمي المثقّل",
+        "ar-EG": "المدّ اللازم الكلمي المثقّل",
+        "en": "Madd lāzim kalimī muthaqqal"
+      },
+      "tip": {
+        "ar": "جرّب مرّة أخرى. مدّ الألف بعد الضاد ستّ حركات لأنّ بعدها لامًا مشدّدة.",
+        "ar-EG": "جرّب مرّة تانية. مدّ الألف بعد الضاد ست حركات، عشان بعدها لام مشدّدة.",
+        "en": "Try again. Hold the long vowel after ḍād for six counts because the next letter is a doubled lām."
+      },
+      "why": {
+        "ar": "يبقى التشديد بعد الألف في الوصل والوقف، فيلزم مدّها ستّ حركات بحسب سرعة تلاوتك. أمّا الياء عند الوقف فيجوز مدّها حركتين أو أربعًا أو ستًّا.",
+        "ar-EG": "اللام بتفضل مشدّدة سواء وصلت أو وقفت، فمدّ الألف ست حركات على سرعة تلاوتك. لو وقفت، ممكن تمدّ الياء حركتين أو أربعة أو ستة.",
+        "en": "The lām stays doubled whether you stop or continue. Give the alif six counts at your pace. The later yāʾ may take two, four or six counts at a stop."
+      },
+      "status": "source-checked"
+    },
+    {
+      "id": "madd-arid",
+      "revision": 1,
+      "surah": 1, "ayah": 7, "word": 9,
+      "site": "final-ya",
+      "context": "stop-only",
+      "alternatives": [2, 4, 6],
+      "retry": { "firstWord": 1, "lastWord": 9 },
+      "sources": ["https://quranpedia.app/books/b11301/s10.html", "https://www.islamarchive.cc/ketab_content/4640/p-13"],
+      "title": {
+        "ar": "المدّ العارض للسكون",
+        "ar-EG": "المدّ العارض للسكون",
+        "en": "Madd ʿāriḍ at a stop"
+      },
+      "tip": {
+        "ar": "عند الوقف، يمكنك مدّ الياء قبل النون حركتين أو أربعًا أو ستًّا.",
+        "ar-EG": "لو وقفت، ممكن تمدّ الياء اللي قبل النون حركتين أو أربعة أو ستة.",
+        "en": "When stopping, hold the yāʾ before the final nūn for two, four or six counts."
+      },
+      "why": {
+        "ar": "تسكن النون بسبب الوقف، فيجوز أكثر من وجه لمدّ الياء. ولا يتغيّر مدّ الألف الأولى.",
+        "ar-EG": "لما بتقف، النون بتسكن وساعتها عندك أكتر من اختيار لمدّ الياء. مدّ الألف الأولى بيفضل زي ما هو.",
+        "en": "At a stop the last nūn loses its vowel, so several lengths are possible for the yāʾ. The earlier alif still takes six counts."
+      },
+      "status": "source-checked"
+    },
+    {
+      "id": "ghunnah",
+      "revision": 1,
+      "surah": 108, "ayah": 1, "word": 1,
+      "site": "doubled-nun",
+      "context": "stop-or-join",
+      "alternatives": ["full-ghunnah"],
+      "retry": { "firstWord": 1, "lastWord": 3 },
+      "sources": ["https://quranpedia.app/books/b11301/s9.html", "https://quranpedia.app/books/b7311/s11.html"],
+      "title": {
+        "ar": "غنّة النون المشدّدة",
+        "ar-EG": "غنّة النون المشدّدة",
+        "en": "Ghunnah on a doubled nūn"
+      },
+      "tip": {
+        "ar": "أعد بداية الآية. أظهر الغنّة في النون المشدّدة برفق قبل الانتقال إلى الألف.",
+        "ar-EG": "جرّب أول الآية تاني. خلّي الغنّة تبان في النون المشدّدة قبل ما تنتقل للألف.",
+        "en": "Try the opening again. Let the nasal sound of the doubled nūn come through clearly before moving to the alif."
+      },
+      "why": {
+        "ar": "تحتاج النون المشدّدة إلى غنّة واضحة. خذ وقتك فيها بما يناسب سرعة تلاوتك.",
+        "ar-EG": "النون المشدّدة محتاجة غنّة واضحة. ادّيها وقتها على سرعة تلاوتك.",
+        "en": "A doubled nūn calls for a clear nasal resonance. Give it time in the rhythm of your recitation."
+      },
+      "status": "source-checked"
+    }
+  ],
+  "history": []
+}

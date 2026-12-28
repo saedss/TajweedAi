@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "boundary"
+        },
+        "seq": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 4294967295
+        },
+        "ayah": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 286
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "ayah"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "pause",
+            "resume",
+            "cancel"
+          ]
+        },
+        "seq": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "type",
+        "seq"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

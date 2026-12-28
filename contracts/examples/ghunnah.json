@@ -1,0 +1,99 @@
+[
+  {
+    "v": 1,
+    "sessionId": "example",
+    "attemptId": "first",
+    "seq": 1,
+    "timeMs": 200,
+    "provider": "example",
+    "version": "1",
+    "location": {
+      "surah": 108,
+      "ayah": 1,
+      "word": 1
+    },
+    "observation": "heard",
+    "pause": "unknown",
+    "evidence": {
+      "code": "pending",
+      "pending": [
+        {
+          "surah": 108,
+          "ayah": 1,
+          "word": 1
+        }
+      ]
+    },
+    "decision": "track",
+    "reason": "position-only"
+  },
+  {
+    "v": 1,
+    "sessionId": "example",
+    "attemptId": "first",
+    "seq": 2,
+    "timeMs": 900,
+    "provider": "example",
+    "version": "1",
+    "location": {
+      "surah": 108,
+      "ayah": 1,
+      "word": 1
+    },
+    "observation": "aligned",
+    "pause": "unknown",
+    "evidence": {
+      "code": "confirmed"
+    },
+    "decision": "track",
+    "reason": "position-only"
+  },
+  {
+    "v": 1,
+    "sessionId": "example",
+    "attemptId": "first",
+    "seq": 3,
+    "timeMs": 1750,
+    "provider": "example",
+    "version": "1",
+    "location": {
+      "surah": 108,
+      "ayah": 1,
+      "word": 1
+    },
+    "observation": "finding",
+    "rule": "ghunnah",
+    "pause": "unknown",
+    "evidence": {
+      "code": "ghunna_missed",
+      "site": "doubled-nun",
+      "quality": "clear"
+    },
+    "decision": "defer",
+    "reason": "awaiting-pause"
+  },
+  {
+    "v": 1,
+    "sessionId": "example",
+    "attemptId": "first",
+    "seq": 4,
+    "timeMs": 2800,
+    "provider": "example",
+    "version": "1",
+    "location": {
+      "surah": 108,
+      "ayah": 1,
+      "word": 1
+    },
+    "observation": "finding",
+    "rule": "ghunnah",
+    "pause": "unknown",
+    "evidence": {
+      "code": "ghunna_missed",
+      "site": "doubled-nun",
+      "quality": "clear"
+    },
+    "decision": "interrupt",
+    "reason": "eligible-pause"
+  }
+]

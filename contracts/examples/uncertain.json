@@ -1,0 +1,76 @@
+[
+  {
+    "v": 1,
+    "sessionId": "example",
+    "attemptId": "first",
+    "seq": 1,
+    "timeMs": 200,
+    "provider": "example",
+    "version": "1",
+    "location": {
+      "surah": 1,
+      "ayah": 7,
+      "word": 9
+    },
+    "observation": "heard",
+    "pause": "unknown",
+    "evidence": {
+      "code": "pending",
+      "pending": [
+        {
+          "surah": 1,
+          "ayah": 7,
+          "word": 9
+        }
+      ]
+    },
+    "decision": "track",
+    "reason": "position-only"
+  },
+  {
+    "v": 1,
+    "sessionId": "example",
+    "attemptId": "first",
+    "seq": 2,
+    "timeMs": 900,
+    "provider": "example",
+    "version": "1",
+    "location": {
+      "surah": 1,
+      "ayah": 7,
+      "word": 9
+    },
+    "observation": "aligned",
+    "pause": "unknown",
+    "evidence": {
+      "code": "confirmed"
+    },
+    "decision": "track",
+    "reason": "position-only"
+  },
+  {
+    "v": 1,
+    "sessionId": "example",
+    "attemptId": "first",
+    "seq": 3,
+    "timeMs": 1750,
+    "provider": "example",
+    "version": "1",
+    "location": {
+      "surah": 1,
+      "ayah": 7,
+      "word": 9
+    },
+    "observation": "unassessed",
+    "rule": "madd-lazim",
+    "pause": "unknown",
+    "evidence": {
+      "code": "short",
+      "site": "first-alif",
+      "relativeCounts": 3,
+      "quality": "poor"
+    },
+    "decision": "defer",
+    "reason": "insufficient-context"
+  }
+]
