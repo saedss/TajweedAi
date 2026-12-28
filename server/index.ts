@@ -1,5 +1,6 @@
 import { config } from 'dotenv'
 import { buildApp } from './app.ts'
+import { readCoachVoice, type CoachVoice } from './coach-voice.ts'
 import { createNabr } from './providers/nabr.ts'
 import { TutorService } from './providers/live.ts'
 import { PostgresStore } from './store.ts'
@@ -10,7 +11,7 @@ const local = process.env.RIWAQ_MAC_LOCAL === '1'
 if (!local) config({ quiet: true })
 const env = process.env
 const port = Number(env.PORT || 8787)
-function providers({ nabr, openai, privacy }: LocalSettings) {
+function providers({ nabr, openai, privacy }: LocalSettings, coachVoice?: CoachVoice) {
   const assessment: AssessmentFactory | undefined = nabr
     ? (session, handlers) =>
         createNabr(session, { ...handlers, apiKey: nabr, privacyConfirmed: privacy })
@@ -19,7 +20,7 @@ function providers({ nabr, openai, privacy }: LocalSettings) {
     assessment,
     privacyConfirmed: privacy,
     tutor: openai
-      ? new TutorService({ apiKey: openai, model: env.OPENAI_LIVE_MODEL || undefined })
+      ? new TutorService({ apiKey: openai, model: env.OPENAI_LIVE_MODEL || undefined, coachVoice })
       : undefined,
   }
 }
@@ -30,6 +31,8 @@ try {
     (port !== 8788 || env.PUBLIC_ORIGIN !== 'http://127.0.0.1:8788' || process.platform !== 'darwin')
   )
     throw Error()
+  const coachVoice = local ? await readCoachVoice() : undefined
+  const configure = (settings: LocalSettings) => providers(settings, coachVoice)
   const settings = local
     ? await readLocalSettings()
     : {
@@ -40,8 +43,8 @@ try {
   const app = await buildApp({
     origin: env.PUBLIC_ORIGIN || undefined,
     store: env.DATABASE_URL ? new PostgresStore(env.DATABASE_URL) : undefined,
-    ...providers(settings),
-    configureLocal: local ? providers : undefined,
+    ...configure(settings),
+    configureLocal: local ? configure : undefined,
     experimentalCues: local,
   })
   const address = await app.listen({ host: '127.0.0.1', port })
@@ -54,7 +57,7 @@ try {
 } catch {
   console.error(
     local
-      ? 'Local startup failed. Check Keychain access, the database and port 8788.'
+      ? 'Local startup failed. Check Keychain access, voice configuration, the database and port 8788.'
       : 'API startup failed. Check PORT, PUBLIC_ORIGIN, configuration and port availability.',
   )
   process.exitCode = 1

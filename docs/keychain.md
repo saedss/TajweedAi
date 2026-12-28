@@ -16,6 +16,12 @@ Saving or clearing keys updates the running service and closes existing provider
 - The settings API is registered only by the opt-in Mac service bound to `127.0.0.1:8788`. Ordinary development and production servers omit it. Do not forward this port or put the app behind a proxy. The server checks both socket endpoints, the exact host, browser fetch metadata, a custom header and, for writes, the exact Origin. It rejects forwarded traffic, query strings, other content types and oversized inputs. The Mac UI prevents framing. No credential is returned to the browser by the settings API.
 - The settings page is special to the local launcher. The public REST and iOS contracts exclude credential management.
 
+## Optional Standard Arabic voice
+
+When a project has a [designed voice](https://developers.openai.com/api/docs/guides/custom-voices), the launcher can use it for live corrections and Standard Arabic questions. Store one private UTF-8 JSON object with the project's voice ID in `id` and its original delivery description in `prompt` at `~/.riwaq/fusha-voice.json`. Keep API keys in Keychain. Use an owner-only directory (0700) and a regular owner-only file (0600). The [server loader](../server/coach-voice.ts) checks ownership and refuses links, invalid data and unsafe permissions. Restart the launcher after replacing the profile.
+
+The app never creates voices on startup. A missing profile selects the built-in male voice. If a saved voice is rejected, the correction remains visible and the app does not issue a second call. When changing API projects, check voice access before reciting. Clearing API keys does not delete the local profile or the voice in the OpenAI project. Speech usage can incur charges.
+
 ## Verification
 
 `node --import tsx --test tests/local-settings.test.ts` uses in-memory fixtures for request validation, error handling, redaction and concurrency. It does not access Keychain.

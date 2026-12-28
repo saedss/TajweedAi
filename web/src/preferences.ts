@@ -97,8 +97,8 @@ export const modeInfo = {
     'Mark each ayah boundary to listen back and review.',
   ],
   live: [
-    'اختَر التصحيح الفوري لو عايز إرشاد بالمصري أثناء التلاوة، لما يكون متاح.',
-    'Opt into immediate Egyptian Arabic guidance during recitation when available.',
+    'يمكنك اختيار التصحيح الفوري بالفصحى أثناء التلاوة عند توفّره.',
+    'Opt into immediate Standard Arabic guidance during recitation when available.',
   ],
   exam: [
     'لا تلميحات حتى الإنهاء. تُسجّل كل نظرة إلى النص المخفي.',

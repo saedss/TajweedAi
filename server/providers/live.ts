@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { WebSocket } from 'ws'
 import { z } from 'zod'
 import type { AssessmentEvent, Session } from '../../shared/events.ts'
+import type { CoachVoice } from '../coach-voice.ts'
 import {
   contextFor,
   cueSession,
   intent,
   runTutorTool,
-  tutorInstructions,
+  questionSession,
   type TutorAction,
   type TutorContext,
 } from './tutor.ts'
@@ -37,7 +38,7 @@ type Connection = {
   transcript: string
   seen: Set<string>
 }
-type Config = { apiKey: string; model?: string }
+type Config = { apiKey: string; model?: string; coachVoice?: CoachVoice }
 type Transport = { post: typeof fetch; attach: (url: URL, authorization: string) => WebSocket }
 const network: Transport = {
   post: fetch,
@@ -74,7 +75,7 @@ export class TutorService {
   async open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string) {
     const { id } = session
     const oneShot = cue !== undefined
-    const { apiKey, model = 'gpt-live-1.2' } = this.config
+    const { apiKey, model = 'gpt-live-1.2', coachVoice } = this.config
     if (
       this.active(id) ||
       session.mode === 'exam' ||
@@ -88,7 +89,7 @@ export class TutorService {
       /^m=(?!audio |application )/m.test(sdp)
     )
       throw new Error(reason)
-    const prompt = oneShot ? cueSession(cue) : undefined
+    const prompt = oneShot ? cueSession(cue, coachVoice) : undefined
     const events = ['session.started', 'session.closed', 'error']
     if (oneShot) events.push('session.output_transcript.delta')
     // A cue is already scoped to one opted-in attempt by the session service.
@@ -133,7 +134,7 @@ export class TutorService {
             model,
             store: false,
             speech_eagerness: oneShot ? 'high' : 'low',
-            ...(prompt ?? { instructions: tutorInstructions(call.context) }),
+            ...(prompt ?? questionSession(call.context, coachVoice)),
             delegation: { type: 'client' },
             client: {
               data_channel: {

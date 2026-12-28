@@ -11,7 +11,7 @@ declare global {
 
 for (const kind of ['letter', 'tajweed'] as const)
   test(
-    'immediate Egyptian correction during continuous recitation, then cancel on retry (' + kind + ')',
+    'immediate formal Arabic correction during continuous recitation, then cancel on retry (' + kind + ')',
     async ({ page }, testInfo) => {
       const arabic = kind === 'tajweed'
       if (arabic) await page.setViewportSize({ width: 390, height: 844 })
@@ -42,8 +42,8 @@ for (const kind of ['letter', 'tajweed'] as const)
       }
       const caption =
         kind === 'letter'
-          ? 'يمكن حرف أو حركة اتغيّر. راجع الحروف والتشكيل وجرّب تاني.'
-          : 'يمكن التفخيم زاد هنا. جرّب ترقّق الحرف شوية.'
+          ? 'رَاجِعْ حُرُوفَ الْكَلِمَةِ وَحَرَكَاتِهَا، ثُمَّ أَعِدْهَا بِتَأَنٍّ.'
+          : 'لَعَلَّ التَّفْخِيمَ زَادَ هُنَا. جَرِّبْ أَنْ تُرَقِّقَ الْحَرْفَ قَلِيلًا.'
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const tracks = () => page.evaluate(() => window.fakeInput.tracks.map((track) => track.readyState))
       const played = () => page.evaluate(() => window.cueTest.played)
@@ -209,7 +209,7 @@ for (const kind of ['letter', 'tajweed'] as const)
       await button(lang('ابدأ التلاوة', 'Start reciting')).click()
       await page.getByRole('checkbox', { name: /Nabr/ }).check()
       const optIn = page.getByRole('checkbox', {
-        name: /تصحيح فوري بالمصري|Egyptian Arabic voice corrections/i,
+        name: /تصحيح فوري بالفصحى|Standard Arabic voice corrections/i,
       })
       await expect(optIn).not.toBeChecked()
       await optIn.check()

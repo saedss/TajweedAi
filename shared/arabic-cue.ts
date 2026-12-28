@@ -7,30 +7,30 @@ export type ArabicCue = { seq: number; text: string; location: Location }
 // Only the server's category and code select prose. Keep word coordinates in
 // the UI and never turn a phoneme index, verse or provider tip into speech.
 const prompts = new Map<string, string>([
-  ['ghunnah:ghunna_extra', 'يمكن الغُنّة زادت شوية. جرّب تخفّفها هنا.'],
-  ['ghunnah:ghunna_missed', 'يمكن الغُنّة مش باينة. خلّي صوتها يبان بهدوء.'],
-  ['qalqalah:qalqala_extra', 'يمكن زوّدت قلقلة هنا. جرّب تاني من غير صدى.'],
-  ['qalqalah:qalqala_missed', 'يمكن القلقلة مش باينة. بيّنها من غير ما تزوّد حركة.'],
-  ['iqlab:iqlab_missed', 'يمكن الإقلاب مش واضح. جرّب تخفي الميم مع الغُنّة.'],
-  ['idgham:idgham_missed', 'يمكن الإدغام مش واضح. دخّل الحرفين في بعض بهدوء.'],
-  ['ikhfa:ikhfa_extra', 'يمكن الإخفاء زاد هنا. راجع الحرف اللي بعده.'],
-  ['ikhfa:ikhfa_missed', 'يمكن الإخفاء مش واضح. جرّب تخفي الحرف مع الغُنّة.'],
-  ['heavy-light:tafkhem_extra', 'يمكن التفخيم زاد هنا. جرّب ترقّق الحرف شوية.'],
-  ['heavy-light:tafkhem_missed', 'يمكن التفخيم خفيف. جرّب تفخّم الحرف من غير مبالغة.'],
-  ['madd:madd_extra', 'يمكن مدّيت الحركة هنا. جرّبها تاني من غير مدّ.'],
-  ['madd:madd_missed_02', 'يمكن المدّ ناقص هنا. ادّيه وقته وإنت بتقرا.'],
-  ['madd:madd_12_02', 'يمكن المدّ طال شوية. جرّب تقصّره حَبّة.'],
-  ['madd:madd_missed_12', 'يمكن المدّ محتاج وقت أكتر. جرّب تطوّله شوية.'],
-  ['madd:madd_02_12', 'يمكن المدّ قصير هنا. ادّيه وقت أطول شوية.'],
-  ['shaddah:tadeef_extra', 'يمكن شدّدت حرف زيادة. جرّب تخفّفه وإنت بتقرا.'],
-  ['shaddah:tadeef_missed', 'الشّدّة يمكن مش واضحة. ادّي الحرف المشدّد حقّه.'],
-  ['letter-or-vowel:letters_mismatch', 'يمكن حرف أو حركة اتغيّر. راجع الحروف والتشكيل وجرّب تاني.'],
-  ['letter-or-vowel:letters_extra', 'يمكن فيه صوت زيادة. جرّب تاني من غير ما تزوّده.'],
-  ['letter-or-vowel:letters_missed', 'يمكن فيه صوت ناقص. راجع الحروف والحركات واحدة واحدة.'],
-  ['omission:omission', 'يمكن الكلمة فاتتك. نرجع لها ونقراها تاني براحة.'],
-  ['substitution:substitution', 'يمكن الكلمة اتبدّلت. راجعها وجرّب تقراها تاني بهدوء.'],
+  ['ghunnah:ghunna_extra', 'لَعَلَّ الْغُنَّةَ طَالَتْ قَلِيلًا. أَعِدْهَا مِنْ غَيْرِ إِطَالَةٍ.'],
+  ['ghunnah:ghunna_missed', 'لِنُعِدْ هَذَا الْمَوْضِعَ بِرِفْقٍ، مَعَ إِظْهَارِ الْغُنَّةِ.'],
+  ['qalqalah:qalqala_extra', 'لَعَلَّ هُنَا قَلْقَلَةً زَائِدَةً. أَعِدِ الْحَرْفَ بِرِفْقٍ.'],
+  ['qalqalah:qalqala_missed', 'حَاوِلْ أَنْ تُبَيِّنَ الْقَلْقَلَةَ مِنْ غَيْرِ إِضَافَةِ حَرَكَةٍ.'],
+  ['iqlab:iqlab_missed', 'رَاجِعِ الْإِقْلَابَ قَبْلَ الْبَاءِ. أَخْفِ الْمِيمَ مَعَ الْغُنَّةِ.'],
+  ['idgham:idgham_missed', 'اِنْتَبِهْ لِلْإِدْغَامِ هُنَا. أَعِدْ وَصْلَ الْحَرْفَيْنِ بِرِفْقٍ.'],
+  ['ikhfa:ikhfa_extra', 'لَعَلَّكَ أَخْفَيْتَ الْحَرْفَ هُنَا. رَاجِعْ حُكْمَهُ مَعَ مَا بَعْدَهُ.'],
+  ['ikhfa:ikhfa_missed', 'رَاجِعْ مَوْضِعَ الْإِخْفَاءِ، وَحَافِظْ عَلَى الْغُنَّةِ.'],
+  ['heavy-light:tafkhem_extra', 'لَعَلَّ التَّفْخِيمَ زَادَ هُنَا. جَرِّبْ أَنْ تُرَقِّقَ الْحَرْفَ قَلِيلًا.'],
+  ['heavy-light:tafkhem_missed', 'حَاوِلْ أَنْ تُفَخِّمَ الْحَرْفَ هُنَا دُونَ مُبَالَغَةٍ.'],
+  ['madd:madd_extra', 'لَعَلَّ الْحَرَكَةَ طَالَتْ قَلِيلًا. جَرِّبْ أَدَاءَهَا دُونَ مَدٍّ.'],
+  ['madd:madd_missed_02', 'لَعَلَّ الْمَدَّ نَقَصَ قَلِيلًا. أَعْطِهِ حَقَّهُ بِتَأَنٍّ.'],
+  ['madd:madd_12_02', 'لَعَلَّ الْمَدَّ طَالَ قَلِيلًا. جَرِّبْ تَقْصِيرَهُ هُنَا.'],
+  ['madd:madd_missed_12', 'اِنْتَبِهْ لِزَمَنِ الْمَدِّ، وَحَاوِلْ أَنْ تُتِمَّهُ.'],
+  ['madd:madd_02_12', 'لَعَلَّ الْمَدَّ قَصِيرٌ هُنَا. جَرِّبْ أَنْ تَزِيدَهُ قَلِيلًا.'],
+  ['shaddah:tadeef_extra', 'لَعَلَّكَ شَدَّدْتَ الْحَرْفَ هُنَا. جَرِّبْ تَخْفِيفَهُ.'],
+  ['shaddah:tadeef_missed', 'اِنْتَبِهْ لِلشَّدَّةِ، وَأَعْطِ الْحَرْفَ الْمُشَدَّدَ حَقَّهُ.'],
+  ['letter-or-vowel:letters_mismatch', 'رَاجِعْ حُرُوفَ الْكَلِمَةِ وَحَرَكَاتِهَا، ثُمَّ أَعِدْهَا بِتَأَنٍّ.'],
+  ['letter-or-vowel:letters_extra', 'لَعَلَّ هُنَاكَ صَوْتًا زَائِدًا. أَعِدِ الْكَلِمَةَ بِتَأَنٍّ.'],
+  ['letter-or-vowel:letters_missed', 'لَعَلَّ صَوْتًا لَمْ يَظْهَرْ. بَيِّنْ حُرُوفَ الْكَلِمَةِ وَحَرَكَاتِهَا.'],
+  ['omission:omission', 'لَعَلَّكَ تَجَاوَزْتَ كَلِمَةً. عُدْ إِلَيْهَا بِهُدُوءٍ.'],
+  ['substitution:substitution', 'لَعَلَّ كَلِمَةً حَلَّتْ مَحَلَّ أُخْرَى. رَاجِعِ النَّصَّ بِتَأَنٍّ.'],
 ])
-const generalReview = 'خلّينا نراجع الكلمة دي. جرّبها تاني براحة.'
+const generalReview = 'لِنُرَاجِعْ هَذِهِ الْكَلِمَةَ مَعًا. أَعِدْهَا عَلَى مَهْلٍ.'
 
 function promptFor(e: AssessmentEvent): string | undefined {
   const { surah, ayah, word } = e.location
@@ -41,12 +41,12 @@ function promptFor(e: AssessmentEvent): string | undefined {
     if (site === 'doubled-nun' || (site === 'final-ya' && e.pause !== 'stop')) return
     if (interpretMadd(site, relativeCounts, e.pause) === 'allowed') return
     // The adapter cannot identify which of the two vowels was reported.
-    return 'خلّينا نراجع المدّ. فرّق بين مدّ الألف ومدّ الياء.'
+    return 'مَيِّزْ بَيْنَ مَدِّ الْأَلِفِ وَمَدِّ الْيَاءِ، ثُمَّ أَعِدْ بِرِفْقٍ.'
   }
   if (e.rule === 'ghunnah' && surah === 108 && ayah === 1 && word === 1) {
     if (site && site !== 'doubled-nun') return
-    if (code === 'ghunna_missed') return 'غُنّة النون المشدّدة يمكن مش باينة. وضّحها شوية.'
-    return 'يمكن غُنّة النون طالت شوية. جرّبها تاني من غير إطالة.'
+    if (code === 'ghunna_missed') return 'بَيِّنْ غُنَّةَ النُّونِ الْمُشَدَّدَةِ، ثُمَّ أَعِدْ بِرِفْقٍ.'
+    return 'لَعَلَّ غُنَّةَ النُّونِ طَالَتْ قَلِيلًا. أَعِدْهَا دُونَ إِطَالَةٍ.'
   }
   if (site) return
   return prompt

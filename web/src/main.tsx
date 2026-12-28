@@ -550,29 +550,26 @@ function App() {
                     </bdi>
                   )}
                 </div>
-                <p lang="ar-EG" dir="rtl">
+                <p lang="ar" dir="rtl">
                   {cue.text}
                 </p>
                 <small>
                   {cue.status === 'checking'
-                    ? t(
-                        'الميكروفون مقفول · بنراجع الملاحظة مع نَبْر…',
-                        'Mic off · checking Nabr feedback…',
-                      )
+                    ? t('الميكروفون مغلق · جارٍ التحقّق من الملاحظة…', 'Mic off · checking Nabr feedback…')
                     : cue.status === 'connecting'
                       ? t(
-                          'الميكروفون مقفول · يُمنى بتحضّر الملاحظة…',
-                          'Mic off · Yomna is preparing the tip…',
+                          'الميكروفون مغلق · جارٍ إعداد الإرشاد بالفصحى…',
+                          'Mic off · preparing the Arabic tip…',
                         )
                       : cue.status === 'speaking'
-                        ? t('يُمنى بتتكلم · الميكروفون مقفول', 'Yomna speaking · mic off')
+                        ? t('إرشاد بالفصحى · الميكروفون مغلق', 'Arabic coach speaking · mic off')
                         : cue.status === 'error'
                           ? t(
-                              'الصوت مش متاح. اقرأ الملاحظة وجرّب تاني.',
+                              'تعذّر تشغيل الصوت. اقرأ الملاحظة وأعِد المحاولة.',
                               'Voice unavailable. Read the tip and try again.',
                             )
                           : t(
-                              'ملاحظة مبدئية · دوس «أعد الآية» وجرّب تاني',
+                              'ملاحظة مبدئية · اختر «أعد الآية» للمحاولة من جديد',
                               'Tentative feedback · tap Repeat ayah to try again',
                             )}
                 </small>
@@ -802,7 +799,7 @@ function App() {
               {remote && cap?.arabicCues && s.mode === 'live' && (
                 <>
                   <label className="setting cue-consent">
-                    {t('تصحيح فوري بالمصري', 'Immediate Egyptian Arabic voice corrections')}
+                    {t('تصحيح فوري بالفصحى', 'Immediate Standard Arabic voice corrections')}
                     <input
                       type="checkbox"
                       checked={arabicCues}
@@ -811,8 +808,8 @@ function App() {
                   </label>
                   <small>
                     {t(
-                      'أول ما نَبْر يلاحظ مشكلة، حتى في نصّ الآية، الميكروفون هيقف وهتسمع تنبيه خفيف. يُمنى، صوت بالذكاء الاصطناعي من GPT-Live، هتشرح لك بالمصري. بنبعت لها الملاحظة بس من غير صوتك. التقييم تجريبي وممكن يغلط. لحد ٣٠ مكالمة تصحيح في الجلسة، وقد تُطبّق رسوم.',
-                      'When Nabr flags a possible issue, even mid-ayah, the mic stops and a soft tap sounds. Yomna, a GPT-Live AI voice, explains in Egyptian Arabic. Only the tip goes to GPT-Live. Experimental findings can be wrong. Up to 30 correction calls per session may incur charges.',
+                      'عندما يرصد نَبْر خطأً محتملًا، حتى في أثناء الآية، يتوقّف الميكروفون وتسمع تنبيهًا خفيفًا. يقدّم GPT-Live الإرشاد بالفصحى بصوتٍ رجاليٍّ اصطناعيّ. نرسل إليه الملاحظة فقط دون تلاوتك. قد يخطئ التقييم وقد تُحتسب رسوم على ما يصل إلى ٣٠ مكالمة تصحيح في الجلسة.',
+                      'When Nabr flags a possible issue, even mid-ayah, the mic stops and a soft tap sounds. A male GPT-Live AI voice explains in formal Arabic. Only the tip goes to GPT-Live. Experimental findings can be wrong. Up to 30 correction calls per session may incur charges.',
                     )}
                   </small>
                 </>

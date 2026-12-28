@@ -143,7 +143,7 @@
             ]
           },
           "arabicCues": {
-            "description": "Opt in to experimental immediate Egyptian Arabic voice prompts during this live session",
+            "description": "Opt in to experimental immediate formal Arabic voice prompts during this live session",
             "type": "boolean",
             "const": true
           },
@@ -830,7 +830,7 @@
             ]
           },
           "arabicCues": {
-            "description": "Opt in to experimental immediate Egyptian Arabic voice prompts during this live session",
+            "description": "Opt in to experimental immediate formal Arabic voice prompts during this live session",
             "type": "boolean",
             "const": true
           },

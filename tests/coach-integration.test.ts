@@ -111,10 +111,11 @@ async function loopbackNabr(
 
 function checkSpokenPrompt(text: string | undefined): asserts text is string {
   assert.ok(text && text.length <= 100)
+  assert.match(text, /[ً-ْ]/u)
   const unmarked = text.replace(/\p{M}/gu, '')
   assert.doesNotMatch(
     unmarked,
-    /[a-zA-Z]|\p{N}|نبر|(?:الآية|الكلمة) (?:رقم|الأولى|التانية|الثانية|التاسعة|السابعة)/u,
+    /[a-zA-Z]|\p{N}|نبر|شوية|تاني|مش |(?:الآية|الكلمة) (?:رقم|الأولى|التانية|الثانية|التاسعة|السابعة)/u,
   )
 }
 
@@ -334,7 +335,7 @@ test('the grader releases before Arabic voice, and only the exact server finding
   assert.equal(finding, undefined)
   assert.equal(cue, arabicCue(report, report.events)?.text)
   checkSpokenPrompt(cue)
-  assert.match(cue, /مد/)
+  assert.match(cue.replace(/\p{M}/gu, ''), /مد الألف ومد الياء/)
   assert.equal((await a.close()).statusCode, 204)
   assert.equal((await a.speak()).statusCode, 409)
   const finished = reportSchema.parse((await a.post('finish')).json())
@@ -402,7 +403,7 @@ test('a failed tutor negotiation uses its one-shot reservation and still allows 
   assert.equal((await a.post('finish')).statusCode, 200)
 })
 
-test('a mid-ayah letter mismatch, shaddah, omission and substitution each permit one Egyptian cue on fresh attempts', async (t) => {
+test('a mid-ayah letter mismatch, shaddah, omission and substitution each permit one formal Arabic cue on fresh attempts', async (t) => {
   const scenarios: NabrScenario[] = [
     { issue: 'letters_mismatch' },
     { issue: 'tadeef_missed' },
@@ -444,7 +445,7 @@ test('a mid-ayah letter mismatch, shaddah, omission and substitution each permit
     assert.equal(evidence, undefined)
     checkSpokenPrompt(text)
     assert.equal(text, cue.text)
-    if (issue === 'letters_mismatch') assert.match(text, /حرف|تشكيل/)
+    if (issue === 'letters_mismatch') assert.equal(text, 'رَاجِعْ حُرُوفَ الْكَلِمَةِ وَحَرَكَاتِهَا، ثُمَّ أَعِدْهَا بِتَأَنٍّ.')
     assert.equal((await a.close()).statusCode, 204)
     if (index === 0) assert.equal((await a.speak({ attemptId, cueSeq: cue.seq })).statusCode, 409)
     if (index + 1 < scenarios.length) {

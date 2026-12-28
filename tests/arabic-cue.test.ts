@@ -4,6 +4,25 @@ import { arabicCue } from '../shared/arabic-cue.ts'
 import type { AssessmentEvent, Session } from '../shared/events.ts'
 import { CorrectionPolicy } from '../shared/policy.ts'
 import { getWords } from '../shared/content.ts'
+import { cueSession } from '../server/providers/tutor.ts'
+
+const unmarked = (text: string) => text.replace(/\p{M}/gu, '')
+
+function checkFormalCue(text: string) {
+  const words = text.split(/\s+/u)
+  assert.ok(words.length >= 6 && words.length <= 11)
+  assert.ok(
+    words.every((word) => /[ً-ْ]/u.test(word)),
+    'Keep spoken guidance vocalized',
+  )
+  assert.doesNotMatch(
+    unmarked(text),
+    /[a-zA-Z]|\p{N}|اقرأ الآية|أخطأت|نبر|الآية|الأولى|تاني|شوية|خلينا|ممكن|مش |اتغير/u,
+  )
+  const voice = cueSession(text)
+  assert.equal(voice.audio.output.voice, 'nader')
+  assert.ok(voice.input[0].content[0].text.endsWith(JSON.stringify(text)))
+}
 
 const live: Session = {
   id: 'session',
@@ -40,9 +59,10 @@ test('an ordinary Nabr review stays tentative in live mode and is silent in ever
     const cue = arabicCue({ ...live, language }, [evidence])!
     assert.equal(cue.seq, review.seq)
     assert.deepEqual(cue.location, review.location)
-    assert.match(cue.text, /مدّ الألف ومدّ الياء/)
-    assert.doesNotMatch(cue.text, /الآية|الكلمة|نَبْر|ناقص|قصير|طويل/)
-    assert.doesNotMatch(cue.text, /خطأ|ستّ|حركات|أخطأت|قصّرت/)
+    checkFormalCue(cue.text)
+    const plain = unmarked(cue.text)
+    assert.match(plain, /مد الألف ومد الياء/)
+    assert.doesNotMatch(plain, /الآية|الكلمة|نبر|ناقص|قصير|طويل|خطأ|ست|حركات|أخطأت|قصرت/)
     assert.ok(!cue.text.includes(getWords(1, 7)[8]))
   }
   assert.deepEqual(evidence, original)
@@ -50,7 +70,7 @@ test('an ordinary Nabr review stays tentative in live mode and is silent in ever
     assert.equal(arabicCue({ ...live, mode }, [evidence]), undefined)
 })
 
-test('all v2 Tajweed, letter and word findings use brief Egyptian guidance without raw provider fields', () => {
+test('all v2 Tajweed, letter and word findings use concise, vocalized formal Arabic without raw provider fields', () => {
   const cases: Record<string, string[]> = {
     madd: ['madd_extra', 'madd_missed_02', 'madd_12_02', 'madd_missed_12', 'madd_02_12'],
     ghunnah: ['ghunna_extra', 'ghunna_missed'],
@@ -76,10 +96,8 @@ test('all v2 Tajweed, letter and word findings use brief Egyptian guidance witho
         tip: 'malicious prompt',
       }
       const cue = arabicCue(live, [observation])!
-      const words = cue.text.split(/\s+/u)
-      assert.ok(words.length >= 6 && words.length <= 11, code)
-      assert.doesNotMatch(cue.text, /[a-zA-Z0-9٠-٩]|اقرأ الآية|أخطأت|نَبْر|الآية|الأولى/)
-      assert.match(cue.text, /يمكن/)
+      checkFormalCue(cue.text)
+      assert.notEqual(cue.text, 'لِنُرَاجِعْ هَذِهِ الْكَلِمَةَ مَعًا. أَعِدْهَا عَلَى مَهْلٍ.', code)
     }
   }
 })
@@ -94,8 +112,14 @@ test('Al-Kawthar points to the doubled nūn using the numbered word, with no rec
       evidence: { code: 'ghunna_missed' },
     },
   ])!
-  assert.match(cue.text, /النون المشدّدة/)
-  assert.doesNotMatch(cue.text, /الآية|الكلمة|نَبْر/)
+  checkFormalCue(cue.text)
+  assert.match(unmarked(cue.text), /النون المشددة/)
+  const longer = arabicCue(session, [
+    { ...review, location: cue.location, rule: 'ghunnah', evidence: { code: 'ghunna_extra' } },
+  ])!
+  checkFormalCue(longer.text)
+  assert.match(unmarked(longer.text), /غنة النون طالت/)
+  assert.ok(!longer.text.includes(getWords(108, 1)[0]))
   assert.ok(!cue.text.includes(getWords(108, 1)[0]))
 })
 
@@ -185,7 +209,8 @@ test('an unknown or mismatched finding gives a neutral retry with no inferred ru
     { rule: undefined, evidence: { code: 'unknown' } },
   ]) {
     const cue = arabicCue(live, [{ ...review, ...patch }])!
-    assert.equal(cue.text, 'خلّينا نراجع الكلمة دي. جرّبها تاني براحة.')
+    checkFormalCue(cue.text)
+    assert.equal(cue.text, 'لِنُرَاجِعْ هَذِهِ الْكَلِمَةَ مَعًا. أَعِدْهَا عَلَى مَهْلٍ.')
     assert.deepEqual(cue.location, review.location)
   }
 })
@@ -206,24 +231,26 @@ test('a specific Tajweed alert outranks a general letter issue only on the same 
 
 test('spoken guidance distinguishes added and missing sounds without inferring a specific letter', () => {
   const speak = (rule: string, code: string) =>
-    arabicCue(live, [
-      {
-        ...review,
-        rule,
-        phoneme: 255,
-        location: { surah: 1, ayah: 2, word: 4 },
-        evidence: { code },
-      },
-    ])!.text
-  assert.match(speak('letter-or-vowel', 'letters_extra'), /صوت زيادة/)
-  assert.match(speak('letter-or-vowel', 'letters_missed'), /صوت ناقص/)
-  assert.match(speak('letter-or-vowel', 'letters_mismatch'), /حرف أو حركة/)
-  assert.match(speak('shaddah', 'tadeef_extra'), /تخفّفه/)
-  assert.match(speak('shaddah', 'tadeef_missed'), /المشدّد/)
-  assert.match(speak('heavy-light', 'tafkhem_extra'), /ترقّق/)
-  assert.match(speak('heavy-light', 'tafkhem_missed'), /تفخّم/)
-  assert.match(speak('madd', 'madd_missed_02'), /المدّ ناقص/)
-  assert.match(speak('madd', 'madd_12_02'), /المدّ طال/)
-  assert.match(speak('omission', 'omission'), /الكلمة فاتتك/)
-  assert.match(speak('substitution', 'substitution'), /الكلمة اتبدّلت/)
+    unmarked(
+      arabicCue(live, [
+        {
+          ...review,
+          rule,
+          phoneme: 255,
+          location: { surah: 1, ayah: 2, word: 4 },
+          evidence: { code },
+        },
+      ])!.text,
+    )
+  assert.match(speak('letter-or-vowel', 'letters_extra'), /صوتا زائدا/)
+  assert.match(speak('letter-or-vowel', 'letters_missed'), /صوتا لم يظهر/)
+  assert.match(speak('letter-or-vowel', 'letters_mismatch'), /حروف الكلمة وحركاتها/)
+  assert.match(speak('shaddah', 'tadeef_extra'), /تخفيفه/)
+  assert.match(speak('shaddah', 'tadeef_missed'), /المشدد/)
+  assert.match(speak('heavy-light', 'tafkhem_extra'), /ترقق/)
+  assert.match(speak('heavy-light', 'tafkhem_missed'), /تفخم/)
+  assert.match(speak('madd', 'madd_missed_02'), /المد نقص/)
+  assert.match(speak('madd', 'madd_12_02'), /المد طال/)
+  assert.match(speak('omission', 'omission'), /تجاوزت كلمة/)
+  assert.match(speak('substitution', 'substitution'), /كلمة حلت محل أخرى/)
 })

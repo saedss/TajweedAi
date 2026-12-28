@@ -14,7 +14,7 @@ export const startSchema = z.strictObject({
   arabicCues: z
     .literal(true)
     .optional()
-    .describe('Opt in to experimental immediate Egyptian Arabic voice prompts during this live session'),
+    .describe('Opt in to experimental immediate formal Arabic voice prompts during this live session'),
   consent: z.literal(true).describe('Explicit permission to stream this session to Nabr via the API'),
 })
 const target = z.strictObject({ attemptId })
