@@ -19,7 +19,7 @@ for (const engine of [chromium, webkit]) {
         globalName: 'cueClient',
       })
       const page = await browser.newPage()
-      await page.route('**/*', (route) =>
+      await page.route('http://127.0.0.1:5196/virtual', (route) =>
         route.fulfill({ contentType: 'text/html', body: '<button>Test</button>' }),
       )
       await page.goto('http://127.0.0.1:5196/virtual')

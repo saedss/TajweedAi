@@ -157,6 +157,21 @@ export async function buildApp(
         await service.closeTutor((await guest(req)).owner, sessionId(req))
         return reply.code(204).send()
       })
+      api.post('/sessions/:id/tutor/prepare', routeLimit, async (req) => {
+        const { attemptId, sdp } = schema.prepareTutorSchema.parse(req.body)
+        const auth = await guest(req)
+        return service.prepareTutor(auth.owner, auth.expires, sessionId(req), attemptId, sdp)
+      })
+      api.post('/sessions/:id/tutor/speak', routeLimit, async (req, reply) => {
+        const { attemptId, cueSeq } = schema.speakTutorSchema.parse(req.body)
+        await service.speakTutor((await guest(req)).owner, sessionId(req), attemptId, cueSeq)
+        return reply.code(204).send()
+      })
+      api.delete('/sessions/:id/tutor/prepared/:attemptId', async (req, reply) => {
+        const { id, attemptId } = schema.streamParams.parse(req.params)
+        await service.closePreparedTutor((await guest(req)).owner, id, attemptId)
+        return reply.code(204).send()
+      })
 
       api.get(
         '/sessions/:id/stream/:attemptId',

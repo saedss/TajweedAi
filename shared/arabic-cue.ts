@@ -1,8 +1,20 @@
 import type { AssessmentEvent, Location, Session } from './events.ts'
+import { cueScript, type Script } from './cue-phrases.ts'
 import { inRange, interpretMadd } from './policy.ts'
 import { siratFeedback } from './sirat-feedback.ts'
 
-export type ArabicCue = { seq: number; text: string; location: Location; detail?: string }
+export type ArabicCue = {
+  seq: number
+  text: string
+  location: Location
+  detail?: string
+  phrases: string[]
+}
+
+type CueSession = Session & {
+  attempts?: readonly { id: string; from: number; status: string; cueSeq?: number }[]
+  disputes?: readonly { seq: number }[]
+}
 
 // Qurani.ai v2 codes at https://qurani.ai/en/docs/2-advanced-tools/qrc/streaming.
 // Only bounded categories and evidence select prose. Keep word coordinates in
@@ -63,14 +75,21 @@ function priority(rule: string | undefined, text: string) {
   return 4
 }
 
-type Candidate = { event: AssessmentEvent; text: string; rank: number; word: number; detail?: string }
+type Candidate = {
+  event: AssessmentEvent
+  text: string
+  rank: number
+  word: number
+  detail?: string
+  script?: Script
+}
 
 /**
  * Return the earliest active word in reading order. Give one specific cue at
  * a time, even when several letters or rules were flagged on the same word.
  * Consent, safe pause, route closure and playback deduplication are caller-owned.
  */
-export function arabicCue(session: Session, events: AssessmentEvent[]): ArabicCue | undefined {
+function candidate(session: CueSession, events: AssessmentEvent[]): Candidate | undefined {
   if (session.mode !== 'live') return
   const active = new Map<string, Candidate>()
   const dismissed = new Set<number>()
@@ -123,6 +142,7 @@ export function arabicCue(session: Session, events: AssessmentEvent[]): ArabicCu
       event,
       text,
       detail: tip?.detail,
+      script: tip?.script,
       rank: tip?.specific ? 5 : priority(event.rule, text),
       word,
     })
@@ -132,11 +152,48 @@ export function arabicCue(session: Session, events: AssessmentEvent[]): ArabicCu
     if (!first || item.word < first.word || (item.word === first.word && item.rank > first.rank))
       first = item
   }
+  if (first && !session.disputes?.some((d) => d.seq === first.event.seq)) return first
+}
+
+// Scope an explanation to the same live session and the same surviving
+// finding in a completed attempt. Reuse all the original eligibility checks,
+// including restarts, withdrawals and disputed or superseded evidence.
+function repeated(session: CueSession, events: AssessmentEvent[], current: Candidate) {
+  const { attempts } = session
+  if (!attempts || attempts.at(-1)?.id !== session.attemptId) return false
+  const now = current.event
+  return attempts.slice(0, -1).some((attempt) => {
+    if (attempt.status !== 'ended' || attempt.id === session.attemptId) return false
+    const prior = candidate({ ...session, attemptId: attempt.id, from: attempt.from }, events)
+    if (!prior) return false
+    const then = prior.event
+    return (
+      then.seq < now.seq &&
+      (attempt.cueSeq === undefined || attempt.cueSeq === then.seq) &&
+      prior.word === current.word &&
+      then.version === now.version &&
+      then.rule === now.rule &&
+      then.pause === now.pause &&
+      then.phoneme === now.phoneme &&
+      then.evidence.code === now.evidence.code &&
+      then.evidence.site === now.evidence.site &&
+      then.evidence.articulation?.target === now.evidence.articulation?.target &&
+      then.evidence.articulation?.heard === now.evidence.articulation?.heard
+    )
+  })
+}
+
+export function arabicCue(session: CueSession, events: AssessmentEvent[]): ArabicCue | undefined {
+  const first = candidate(session, events)
   if (!first) return
+  const [brief, explanation] = first.script ?? cueScript(first.event)
+  const phrases = [brief]
+  if (explanation && repeated(session, events, first)) phrases.push(explanation)
   return {
     seq: first.event.seq,
     location: first.event.location,
     text: first.text,
+    phrases,
     ...(first.detail ? { detail: first.detail } : {}),
   }
 }

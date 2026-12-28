@@ -51,6 +51,40 @@ const review: AssessmentEvent = {
   evidence: { code: 'madd_02_12', quality: 'unknown' },
 }
 
+const retry = {
+  ...live,
+  attempts: [
+    { id: 'prior', from: 1, status: 'ended', cueSeq: 1 },
+    { id: live.attemptId, from: 1, status: 'streaming' },
+  ],
+  disputes: [],
+}
+
+function retryPhrases(event: AssessmentEvent) {
+  const first = arabicCue(live, [event])!
+  const repeated = arabicCue(retry, [
+    { ...event, attemptId: 'prior', seq: 1 },
+    { ...event, seq: 3 },
+  ])!
+  assert.equal(first.phrases.length, 1)
+  assert.equal(repeated.phrases.length, 2)
+  assert.equal(first.phrases[0], repeated.phrases[0])
+  assert.equal(first.text, repeated.text)
+  assert.equal(first.detail, repeated.detail)
+  assert.ok(cueSession(repeated.phrases.join(' ')).input.length)
+  for (const [index, phrase] of repeated.phrases.entries()) {
+    const words = phrase.split(' ')
+    assert.ok(words.length >= 2 && words.length <= (index === 0 ? 3 : 8), phrase)
+    assert.ok(
+      words.every((word) => /[ً-ْ]/u.test(word)),
+      phrase,
+    )
+    assert.match(phrase, /^[ء-يً-ْ ،]+\.$/u)
+    assert.doesNotMatch(unmarked(phrase), /أخطأت|سمعت|نبر|صراط|غير|الذين/)
+  }
+  return repeated.phrases
+}
+
 test('an ordinary Nabr review stays tentative in live mode and is silent in every other mode', () => {
   const evidence = new CorrectionPolicy(live).submit(review, 1500)!
   assert.equal(evidence.decision, 'review')
@@ -64,6 +98,7 @@ test('an ordinary Nabr review stays tentative in live mode and is silent in ever
     assert.match(plain, /مد الألف ومد الياء/)
     assert.doesNotMatch(plain, /الآية|الكلمة|نبر|ناقص|قصير|طويل|خطأ|ست|حركات|أخطأت|قصرت/)
     assert.ok(!cue.text.includes(getWords(1, 7)[8]))
+    assert.deepEqual(cue.phrases, ['رَاجِعِ الْمَدَّيْنِ.'])
   }
   assert.deepEqual(evidence, original)
   for (const mode of ['exam', 'ayah', 'learn'] as const)
@@ -97,6 +132,7 @@ test('all v2 Tajweed, letter and word findings use concise, vocalized formal Ara
       }
       const cue = arabicCue(live, [observation])!
       checkFormalCue(cue.text)
+      retryPhrases(observation)
       assert.notEqual(cue.text, 'لِنُرَاجِعْ هَذِهِ الْكَلِمَةَ مَعًا. أَعِدْهَا عَلَى مَهْلٍ.', code)
     }
   }
@@ -211,6 +247,7 @@ test('an unknown or mismatched finding gives a neutral retry with no inferred ru
     const cue = arabicCue(live, [{ ...review, ...patch }])!
     checkFormalCue(cue.text)
     assert.equal(cue.text, 'لِنُرَاجِعْ هَذِهِ الْكَلِمَةَ مَعًا. أَعِدْهَا عَلَى مَهْلٍ.')
+    assert.deepEqual(cue.phrases, ['أَعِدِ الْكَلِمَةَ.'])
     assert.deepEqual(cue.location, review.location)
   }
 })
@@ -283,6 +320,7 @@ test('explicit sound contrasts are isolated to the correct location, word and ac
   assert.equal(cue.seq, 2)
   assert.match(cue.detail!, /فتحة بدلًا من كسرة الصاد/)
   assert.equal(cue.text, 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَفْتَحْهَا.')
+  assert.deepEqual(cue.phrases, ['اِكْسِرِ الصَّادَ.'])
   assert.ok(!JSON.stringify(cueSession(cue.text)).includes(getWords(1, 6)[1]))
   assert.equal(arabicCue(live, [specific, { ...specific, seq: 3 }])?.seq, 2)
   assert.equal(arabicCue(live, [specific, { ...specific, seq: 3, observation: 'dismissed' }]), undefined)
@@ -303,23 +341,111 @@ test('explicit sound contrasts are isolated to the correct location, word and ac
 test('teaching scripts name the expected consonant or vowel, with no phonetic claims at a full stop', () => {
   const cases: [NonNullable<AssessmentEvent['evidence']['articulation']>, RegExp][] = [
     [{ target: 'sad', heard: 'sin' }, /صاد مفخمة، لا سين/],
+    [{ target: 'sad-kasra', heard: 'fatha' }, /اكسر الصاد المشددة، ولا تفتحها/],
     [{ target: 'sad-kasra', heard: 'damma' }, /اكسر الصاد المشددة، ولا تضمها/],
     [{ target: 'sad-kasra', heard: 'long-i' }, /اكسر الصاد دون مد/],
+    [{ target: 'sad-kasra', heard: 'sukun' }, /اكسر الصاد المشددة، ولا تسكنها/],
     [{ target: 'ra', heard: 'kasra' }, /افتح الراء وفخمها/],
+    [{ target: 'ra', heard: 'damma' }, /افتح الراء وفخمها/],
     [{ target: 'ra-alif', heard: 'fatha' }, /مد الألف بعد الراء حركتين/],
+    [{ target: 'ra-alif', heard: 'long-i' }, /مد بعد الراء ألفا، لا ياء/],
+    [{ target: 'ra-alif', heard: 'long-u' }, /مد بعد الراء ألفا، لا واوا/],
     [{ target: 'ta', heard: 'taa' }, /طاء مفخمة، لا تاء/],
+    [{ target: 'ta-fatha', heard: 'kasra' }, /افتح الطاء ولا تكسرها/],
     [{ target: 'ta-fatha', heard: 'damma' }, /افتح الطاء ولا تضمها/],
+    [{ target: 'ta-fatha', heard: 'long-a' }, /افتح الطاء دون مد/],
   ]
   for (const [articulation, pattern] of cases) {
     const event = { ...sirat, evidence: { ...sirat.evidence, articulation } }
     const cue = arabicCue(live, [event])!
     assert.match(unmarked(cue.text), pattern)
+    const phrases = retryPhrases(event)
     assert.doesNotMatch(cue.text, /[a-z0-9]/i)
     assert.ok(cueSession(cue.text).input.length)
     if (['ta-fatha', 'ra-alif'].includes(articulation.target)) {
+      assert.match(unmarked(phrases[0]), /^وصلا/)
+      assert.doesNotMatch(unmarked(retryPhrases({ ...event, pause: 'stop' }).join(' ')), /الطاء|الألف/)
       assert.match(arabicCue(live, [{ ...event, pause: 'stop' }])!.detail!, /لم يتحدّد/)
     }
   }
   const shadda = arabicCue(live, [{ ...sirat, rule: 'shaddah', evidence: { code: 'tadeef_missed' } }])!
   assert.match(unmarked(shadda.text), /شدد الصاد مع الكسر/)
+  assert.deepEqual(shadda.phrases, ['شَدِّدِ الصَّادَ.'])
+})
+
+test('a second phrase requires the very same active finding in an earlier completed attempt', () => {
+  const now: AssessmentEvent = {
+    ...sirat,
+    seq: 3,
+    evidence: { code: 'letters_mismatch', articulation: { target: 'sad-kasra', heard: 'damma' } },
+  }
+  const prior = { ...now, attemptId: 'prior', seq: 1 }
+  const brief = ['اِكْسِرِ الصَّادَ.']
+  assert.deepEqual(retryPhrases(now), [...brief, 'الصَّادُ الْمُشَدَّدَةُ مَكْسُورَةٌ، لَا مَضْمُومَةٌ.'])
+  assert.deepEqual(arabicCue(retry, [now, { ...now, seq: 4 }])?.phrases, brief)
+  const history = [prior, now]
+  assert.deepEqual(arabicCue(live, history)?.phrases, brief)
+  for (const patch of [
+    { status: 'interrupted' },
+    { status: 'streaming' },
+    { id: 'unknown' },
+    { from: 7 },
+    { cueSeq: 2 },
+  ]) {
+    const attempts = [{ ...retry.attempts[0], ...patch }, retry.attempts[1]]
+    assert.deepEqual(arabicCue({ ...retry, attempts }, history)?.phrases, brief)
+  }
+  assert.deepEqual(arabicCue({ ...retry, disputes: [{ seq: 1 }] }, history)?.phrases, brief)
+  assert.equal(arabicCue({ ...retry, disputes: [{ seq: 3 }] }, history), undefined)
+  const changed: Partial<AssessmentEvent>[] = [
+    { sessionId: 'another' },
+    { decision: 'report' },
+    { seq: 4 },
+    { phoneme: 2 },
+    { pause: 'stop' },
+    { provider: 'example' },
+    { location: { ...prior.location, word: 1 } },
+    { evidence: { ...prior.evidence, quality: 'poor' } },
+    { evidence: { code: 'letters_mismatch', articulation: { target: 'sad-kasra', heard: 'fatha' } } },
+    { evidence: { code: 'letters_mismatch' } },
+    { evidence: { code: 'letters_extra' } },
+  ]
+  for (const patch of changed)
+    assert.deepEqual(arabicCue(retry, [{ ...prior, ...patch }, now])?.phrases, brief)
+  for (const observation of ['assessed', 'unassessed', 'reviewed', 'dismissed'] as const) {
+    const withdrawal = { ...prior, seq: 2, observation }
+    assert.deepEqual(arabicCue(retry, [prior, withdrawal, now])?.phrases, brief)
+  }
+  const restart: AssessmentEvent = {
+    ...prior,
+    seq: 2,
+    reason: 'restart',
+    observation: 'dismissed',
+    location: { ...prior.location, word: 1 },
+  }
+  assert.deepEqual(arabicCue(retry, [prior, restart, now])?.phrases, brief)
+})
+
+test('Al-Fatihah 1:7 uses explicit rule evidence and never interprets a phoneme as a letter index', () => {
+  const lam = { ...sirat, location: { surah: 1, ayah: 7, word: 2 } }
+  const ghayn = { ...lam, location: { ...lam.location, word: 5 } }
+  const doubled = { ...lam, rule: 'shaddah', evidence: { code: 'tadeef_missed' } }
+  const heavy = { ...ghayn, rule: 'heavy-light', evidence: { code: 'tafkhem_missed' } }
+  assert.equal(retryPhrases(doubled)[0], 'شَدِّدِ اللَّامَ.')
+  assert.equal(retryPhrases(heavy)[0], 'فَخِّمِ الْغَيْنَ.')
+  assert.doesNotMatch(retryPhrases({ ...doubled, location: ghayn.location })[0], /اللَّامَ/)
+  assert.doesNotMatch(retryPhrases({ ...heavy, location: lam.location })[0], /الْغَيْنَ/)
+  for (const event of [lam, ghayn]) {
+    const [first, reminder] = retryPhrases(event)
+    assert.equal(first, 'رَاجِعِ الْحُرُوفَ وَالْحَرَكَاتِ.')
+    assert.match(unmarked(reminder), /^وصلا/)
+    assert.doesNotMatch(unmarked(retryPhrases({ ...event, pause: 'stop' })[1]), /وصلا|الراء|النون/)
+    for (const phoneme of [0, 1, 2, 5, 255])
+      assert.deepEqual(arabicCue(live, [{ ...event, phoneme }])?.phrases, [first])
+    const unrelated = {
+      ...event,
+      evidence: { ...event.evidence, articulation: { target: 'sad' as const } },
+    }
+    assert.deepEqual(arabicCue(live, [unrelated])?.phrases, [first])
+  }
 })

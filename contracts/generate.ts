@@ -16,6 +16,8 @@ const types = {
   Finish: schema.finishSchema,
   Dispute: schema.disputeSchema,
   Tutor: schema.tutorSchema,
+  PrepareTutor: schema.prepareTutorSchema,
+  SpeakTutor: schema.speakTutorSchema,
   TutorAnswer: schema.tutorAnswerSchema,
   TutorStatus: schema.tutorStatusSchema,
   Error: schema.errorSchema,
@@ -41,7 +43,7 @@ function operation(
     responses: {
       ...(response
         ? { 200: { description: 'OK', content: media(response, options?.list) } }
-        : { 204: { description: 'Deleted' } }),
+        : { 204: { description: 'No content' } }),
       default: { description: 'Request failed', content: media('Error') },
     },
   }
@@ -100,6 +102,18 @@ const spec = {
       post: operation('startTutor', 'TutorAnswer', 'Tutor'),
       get: operation('tutorStatus', 'TutorStatus'),
       delete: operation('stopTutor'),
+    },
+    '/sessions/{id}/tutor/prepare': {
+      parameters: id,
+      post: operation('prepareTutor', 'TutorAnswer', 'PrepareTutor'),
+    },
+    '/sessions/{id}/tutor/speak': {
+      parameters: id,
+      post: operation('speakTutor', undefined, 'SpeakTutor'),
+    },
+    '/sessions/{id}/tutor/prepared/{attemptId}': {
+      parameters: [...id, { ...id[0], name: 'attemptId' }],
+      delete: operation('closePreparedTutor'),
     },
     '/guest': { delete: operation('logout') },
   },

@@ -22,6 +22,8 @@ export type AssessmentFactory = (
 ) => Assessment
 export interface Tutor {
   open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string): Promise<{ sdp: string }>
+  prepare?(session: Session, sdp: string): Promise<{ sdp: string }>
+  speak?(sessionId: string, attemptId: string, cue: string): void
   close(sessionId: string): void
   active(sessionId: string): boolean
   status(sessionId: string): { active: boolean; action?: 'retry' | 'reference' }
@@ -62,6 +64,9 @@ export class Route {
 
   private get attempt() {
     return this.report.attempts.at(-1)!
+  }
+  get listening() {
+    return this.phase === 'ready' && this.socket.readyState === this.socket.OPEN
   }
   private get context(): AssessmentSession {
     const { id, attemptId, language, mode, surah, to } = this.report
@@ -119,6 +124,7 @@ export class Route {
   }
 
   private accept(raw: AssessmentEvent) {
+    const reportedAtMs = Date.now()
     if (this.phase === 'closed' || this.phase === 'opening') return
     const parsed = assessmentEventSchema.safeParse(raw)
     if (!parsed.success) return
@@ -154,7 +160,13 @@ export class Route {
       report.events.push(event)
     }
     if (this.phase === 'finishing' || report.mode === 'exam') return
-    this.send({ type: 'event', event })
+    this.send({
+      type: 'event',
+      event,
+      ...(report.mode === 'live' && report.arabicCues && event.observation === 'finding'
+        ? { reportedAtMs }
+        : {}),
+    })
   }
 
   private packet(data: Buffer, binary: boolean) {

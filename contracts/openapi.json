@@ -38,6 +38,10 @@
             "type": "boolean",
             "const": true
           },
+          "fastCues": {
+            "type": "boolean",
+            "const": true
+          },
           "tutor": {
             "type": "boolean"
           },
@@ -144,6 +148,11 @@
           },
           "arabicCues": {
             "description": "Opt in to experimental immediate formal Arabic voice prompts during this live session",
+            "type": "boolean",
+            "const": true
+          },
+          "fastCues": {
+            "description": "With arabicCues in live mode, opt in to a billable silent WebRTC connection during each attempt",
             "type": "boolean",
             "const": true
           },
@@ -906,6 +915,11 @@
             "type": "boolean",
             "const": true
           },
+          "fastCues": {
+            "description": "With arabicCues in live mode, opt in to a billable silent WebRTC connection during each attempt",
+            "type": "boolean",
+            "const": true
+          },
           "consent": {
             "type": "boolean",
             "const": true,
@@ -1026,6 +1040,52 @@
           "attemptId",
           "sdp",
           "consent"
+        ],
+        "additionalProperties": false
+      },
+      "PrepareTutor": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sdp": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64000
+          },
+          "consent": {
+            "type": "boolean",
+            "const": true,
+            "description": "Permission for an OpenAI voice session for a question or a preauthorized one-way prompt"
+          }
+        },
+        "required": [
+          "attemptId",
+          "sdp",
+          "consent"
+        ],
+        "additionalProperties": false
+      },
+      "SpeakTutor": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "cueSeq": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "attemptId",
+          "cueSeq"
         ],
         "additionalProperties": false
       },
@@ -1401,6 +1461,11 @@
                   "reason"
                 ],
                 "additionalProperties": false
+              },
+              "reportedAtMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -1626,7 +1691,7 @@
         "operationId": "remove",
         "responses": {
           "204": {
-            "description": "Deleted"
+            "description": "No content"
           },
           "default": {
             "description": "Request failed",
@@ -1909,7 +1974,136 @@
         "operationId": "stopTutor",
         "responses": {
           "204": {
-            "description": "Deleted"
+            "description": "No content"
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{id}/tutor/prepare": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "prepareTutor",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareTutor"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TutorAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{id}/tutor/speak": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "speakTutor",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeakTutor"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{id}/tutor/prepared/{attemptId}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "attemptId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "closePreparedTutor",
+        "responses": {
+          "204": {
+            "description": "No content"
           },
           "default": {
             "description": "Request failed",
@@ -1929,7 +2123,7 @@
         "operationId": "logout",
         "responses": {
           "204": {
-            "description": "Deleted"
+            "description": "No content"
           },
           "default": {
             "description": "Request failed",

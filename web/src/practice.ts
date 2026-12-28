@@ -3,6 +3,7 @@ import { api, type Observation, type Session } from '../../contracts/client.ts'
 import { arabicCue, type ArabicCue } from '../../shared/arabic-cue.ts'
 import { startTutor, type Tutor } from './live.ts'
 import { Microphone, Playback, level, signalPause } from './audio.ts'
+import { CoachTiming, receipt, RepeatDetector } from './coach-turn.ts'
 import { wav } from './pcm.ts'
 import type { Settings, Practice, Take } from './preferences.ts'
 
@@ -36,6 +37,11 @@ type Run = {
   lastSound: number
   expire?: number
   arabicCues?: boolean
+  fastCues?: boolean
+  detector?: RepeatDetector
+  lead?: Int16Array[]
+  voice?: 'preparing' | 'ready' | 'unavailable'
+  timings: CoachTiming[]
   cue?: ArabicCue & { status: 'checking' | 'connecting' | 'speaking' | 'error' | 'closed' }
   announcement?: Tutor
   cueTimer?: number
@@ -54,6 +60,7 @@ const blank = (): Run => ({
   takes: [],
   audio: [],
   events: [],
+  timings: [],
   ms: 0,
   packet: [],
   online: false,
@@ -102,14 +109,20 @@ export function usePractice(save: (p: Practice) => void) {
     cancelPending(r)
     r.mic?.stop()
     r.mic = undefined
+    r.lead = undefined
     r.packet = []
     setEnergy(0)
   }
   function stopCue() {
     const r = run.current
     const tutor = r.announcement
-    if (r.cue) r.drainUntil = performance.now() + 300
+    if (r.cue) {
+      if (phaseRef.current === 'coaching') r.timings.at(-1)?.cancel()
+      r.drainUntil = performance.now() + 300
+    }
     r.announcement = undefined
+    r.voice = undefined
+    r.detector = undefined
     r.cue = undefined
     cancelPending(r)
     r.stopSignal?.()
@@ -119,6 +132,7 @@ export function usePractice(save: (p: Practice) => void) {
   function skipCue() {
     if (phaseRef.current !== 'coaching') return
     stopCue()
+    release()
     move('paused')
   }
   function reset() {
@@ -135,6 +149,7 @@ export function usePractice(save: (p: Practice) => void) {
   }
   function pause(boundary = false) {
     const r = run.current
+    stopCue()
     release()
     if (boundary) r.socket?.boundary(r.ayah)
     r.socket?.pause()
@@ -252,44 +267,129 @@ export function usePractice(save: (p: Practice) => void) {
     if (t && phaseRef.current === 'recording') t.through = ayah
     refresh()
   }
-  // Stop the microphone first. Only a finalized, still-matching attempt may
-  // request one-way speech. No microphone or grader is shared with GPT-Live.
+  // A prepared peer only receives digital silence. It never takes ownership
+  // of the microphone, even with local interruption detection enabled.
+  function voice(r: Run, session: Session, confirmation?: Promise<boolean>) {
+    const prepared = !confirmation
+    const current = () =>
+      r === run.current &&
+      r.session?.attemptId === session.attemptId &&
+      !document.hidden &&
+      !!r.arabicCues &&
+      r.options.mode === 'live' &&
+      ((prepared && phaseRef.current === 'recording' && !!r.mic) ||
+        (phaseRef.current === 'coaching' && !!r.cue && !r.socket && (prepared || !r.mic)))
+    if (prepared) r.voice = 'preparing'
+    try {
+      const peer = startTutor({
+        sessionId: session.id,
+        attemptId: session.attemptId,
+        prepared,
+        cueConfirmed: confirmation,
+        cueSeq: prepared ? undefined : r.cue?.seq,
+        cuePhrases: prepared ? undefined : r.cue?.phrases,
+        active: current,
+        onReady() {
+          if (current()) {
+            r.voice = 'ready'
+            refresh()
+          }
+        },
+        onFirstAudio() {
+          if (current() && phaseRef.current === 'coaching') r.timings.at(-1)?.mark('audio')
+        },
+        onStatus(status, delay) {
+          if (!current()) return
+          if (status === 'closed' || status === 'error') {
+            r.announcement = undefined
+            r.voice = 'unavailable'
+            if (phaseRef.current === 'recording' || (prepared && r.cue?.status === 'checking'))
+              return refresh()
+            if (status === 'closed' && r.cue?.status === 'speaking' && r.fastCues) {
+              return repeat(r)
+            }
+            endCue(r, status === 'error' || r.cue?.status !== 'speaking')
+          } else if (r.cue && (status === 'speaking' || status === 'connecting')) {
+            r.timings.at(-1)?.mark(status === 'speaking' ? 'playback' : 'request', delay)
+            r.cue.status = status
+            refresh()
+          }
+        },
+        onAction: () => {},
+      })
+      r.announcement = peer
+    } catch {
+      r.voice = 'unavailable'
+      if (!prepared) endCue(r, true)
+    }
+  }
+  function endCue(r: Run, error: boolean) {
+    if (run.current !== r || phaseRef.current !== 'coaching') return
+    const peer = r.announcement
+    r.announcement = undefined
+    r.detector = undefined
+    r.drainUntil = performance.now() + 300
+    if (r.cue) r.cue.status = error ? 'error' : 'closed'
+    move('paused')
+    release()
+    peer?.close()
+  }
+  function repeat(r: Run) {
+    if (
+      run.current !== r ||
+      phaseRef.current !== 'coaching' ||
+      !r.fastCues ||
+      !r.mic ||
+      !r.session ||
+      r.cue?.status !== 'speaking' ||
+      document.hidden
+    )
+      return
+    if (r.takes.length >= 30) {
+      endCue(r, false)
+      warn('limit')
+      return
+    }
+    // Stop all output before starting the next grading route. Never reopen
+    // a stopped microphone. Only post-drain blocks can enter the new attempt.
+    stopCue()
+    setEnergy(0)
+    r.drainUntil = performance.now() + 180
+    r.lead = []
+    void route(true)
+  }
   function announce(r: Run, session: Session, requested: ArabicCue) {
-    const findingAt = r.findingAt ?? performance.now()
+    const timing = new CoachTiming(
+      r.findingAt ?? performance.now(),
+      requested.location.ayah,
+      requested.location.word,
+      r.voice === 'ready',
+    )
+    r.timings.push(timing)
     const socket = r.socket
     r.socket = undefined
-    release()
+    if (r.fastCues) {
+      cancelPending(r)
+      r.packet = []
+      r.detector = new RepeatDetector()
+      setEnergy(0)
+    } else release()
     socket?.pause()
     move('coaching')
     warn(null)
     const prompt: NonNullable<Run['cue']> = { ...requested, status: 'checking' }
     r.cue = prompt
     r.ayah = prompt.location.ayah
-    // Local attention sound only after capture has stopped. The checked
-    // speech follows once Nabr finalizes and GPT-Live returns the clip.
+    timing.mark('pause')
     r.stopSignal = signalPause()
-    // Local timing only. No recitation, report content, word or identifier.
-    function measure(stage: string) {
-      const name = 'riwaq:live-finding-to-' + stage
-      performance.clearMeasures(name)
-      performance.measure(name, { start: findingAt, end: performance.now() })
-    }
-    measure('pause')
     const current = () =>
       run.current === r &&
       r.cue === prompt &&
       phaseRef.current === 'coaching' &&
       r.session?.attemptId === session.attemptId &&
-      !r.mic &&
+      (!r.mic || r.fastCues) &&
       !r.socket &&
       !document.hidden
-    const done = (error: boolean) => {
-      if (!current()) return
-      r.announcement = undefined
-      r.drainUntil = performance.now() + 300
-      prompt.status = error ? 'error' : 'closed'
-      move('paused')
-    }
     async function verify() {
       try {
         const report = await api.park(session)
@@ -305,9 +405,11 @@ export function usePractice(save: (p: Practice) => void) {
           !current() ||
           report.finishedAt ||
           !report.arabicCues ||
+          !!report.fastCues !== !!r.fastCues ||
           fresh?.seq !== prompt.seq ||
           fresh.text !== prompt.text ||
           fresh.detail !== prompt.detail ||
+          fresh.phrases.join(' ') !== prompt.phrases.join(' ') ||
           report.disputes.some((d) => d.seq === prompt.seq)
         ) {
           skipCue()
@@ -315,44 +417,29 @@ export function usePractice(save: (p: Practice) => void) {
         }
         return true
       } catch {
-        done(true)
+        if (current()) endCue(r, true)
         return false
       } finally {
         socket?.close()
       }
     }
-    // Overlap local WebRTC preparation with the final Nabr check. Only the
-    // synthetic silent track exists here. No OpenAI call until both are ready.
-    const cueConfirmed = verify()
-    try {
-      r.announcement = startTutor({
-        sessionId: session.id,
-        attemptId: session.attemptId,
-        cueConfirmed,
-        cueSeq: prompt.seq,
-        cueText: prompt.text,
-        active: current,
-        onStatus(status) {
-          if (!current()) return
-          if (status === 'closed' || status === 'error') done(status === 'error')
-          else if (status === 'speaking' || status === 'connecting') {
-            measure(status === 'speaking' ? 'playback' : 'request')
-            prompt.status = status
-            refresh()
-          }
-        },
-        onAction: () => {},
+    const confirmation = verify()
+    if (r.fastCues) {
+      void confirmation.then((ok) => {
+        if (!ok || !current()) return
+        if (!r.announcement || r.voice === 'unavailable') return endCue(r, true)
+        prompt.status = 'connecting'
+        refresh()
+        r.announcement.speak(prompt.seq, prompt.phrases)
       })
-    } catch {
-      done(true)
-    }
+    } else voice(r, session, confirmation)
   }
-  function checkCue(r: Run, session: Session, ended = false) {
+  function checkCue(r: Run, session: Session, ended = false, reportedAtMs?: number) {
     if (!r.arabicCues || !session.arabicCues || phaseRef.current !== 'recording' || document.hidden)
       return
     const proposed = arabicCue({ ...session, from: session.attempts.at(-1)!.from }, r.events)
     if (!proposed) return cancelPending(r)
-    r.findingAt ??= performance.now()
+    r.findingAt ??= receipt(reportedAtMs)
     r.nextCue = proposed
     // One result can contain a batch of letter and Tajweed messages. Allow
     // them to settle without waiting for silence, more PCM or an ayah end.
@@ -381,7 +468,19 @@ export function usePractice(save: (p: Practice) => void) {
       setEnergy(power)
       return
     }
-    if (phaseRef.current !== 'recording') return
+    if (phaseRef.current === 'coaching') {
+      if (r.detector?.observe(power, r.cue?.status === 'speaking')) repeat(r)
+      else if (r.detector?.refreshMeter) setEnergy(power)
+      return
+    }
+    if (r.lead && phaseRef.current === 'connecting' && performance.now() >= (r.drainUntil ?? 0)) {
+      // At most 360 ms after output has drained. The grader admits a bounded
+      // burst at startup. Never forward any blocks from the coaching phase.
+      if (r.lead.length >= 18) r.lead.shift()
+      r.lead.push(samples)
+      return
+    }
+    if (phaseRef.current !== 'recording' || performance.now() < (r.drainUntil ?? 0)) return
     const active = r.takes.at(-1)!
     if (power > 0.08) r.lastSound = r.ms
     r.audio.at(-1)!.push(samples)
@@ -441,7 +540,7 @@ export function usePractice(save: (p: Practice) => void) {
       move('recording')
       return
     }
-    cancelPending(r)
+    stopCue()
     move('connecting')
     const old = r.socket
     r.socket = undefined
@@ -458,6 +557,7 @@ export function usePractice(save: (p: Practice) => void) {
             language: coach,
             consent: true,
             ...(r.arabicCues ? { arabicCues: true as const } : {}),
+            ...(r.fastCues ? { fastCues: true as const } : {}),
           })
       if (!active()) {
         void api.finish(session).catch(() => {})
@@ -472,16 +572,29 @@ export function usePractice(save: (p: Practice) => void) {
             r.lastSound = r.ms
             warn(null)
             move('recording')
+            const start = r.lead
+            r.lead = undefined
+            if (start) for (const block of start) capture(block)
+            if (
+              r.fastCues &&
+              session.fastCues &&
+              session.arabicCues &&
+              r.mic &&
+              !document.hidden &&
+              phaseRef.current === 'recording'
+            )
+              voice(r, session)
           }
         },
-        event: (e) => {
+        event: (e, reportedAtMs) => {
           if (socket !== r.socket || r !== run.current || e.attemptId !== session.attemptId) return
           if (e.observation === 'aligned' || e.observation === 'heard')
             r.events = r.events.filter((prior) => prior.observation !== e.observation)
           if (e.observation === 'unassessed')
             r.events = r.events.filter((prior) => prior.observation !== 'aligned')
           r.events.push(e)
-          if (e.observation !== 'aligned' && e.observation !== 'heard') checkCue(r, session)
+          if (e.observation !== 'aligned' && e.observation !== 'heard')
+            checkCue(r, session, false, reportedAtMs)
           if (e.observation === 'aligned' && phaseRef.current === 'recording') navigate(e.location.ayah)
           else refresh()
         },
@@ -509,6 +622,7 @@ export function usePractice(save: (p: Practice) => void) {
     check: boolean,
     parent?: string,
     arabicCues = false,
+    fastCues = false,
   ) {
     reset()
     const r = run.current
@@ -518,6 +632,7 @@ export function usePractice(save: (p: Practice) => void) {
       online,
       parent,
       arabicCues: online && options.mode === 'live' && arabicCues,
+      fastCues: online && options.mode === 'live' && arabicCues && fastCues,
     })
     r.expire = window.setTimeout(
       () => {
@@ -537,7 +652,7 @@ export function usePractice(save: (p: Practice) => void) {
     if (phaseRef.current === 'coaching') return
     if (run.current.cue) stopCue()
     const r = run.current
-    if (r.takes.at(-1)?.through !== ayah || (r.online && !r.socket)) retry = true
+    if (r.fastCues || r.takes.at(-1)?.through !== ayah || (r.online && !r.socket)) retry = true
     r.ayah = ayah
     if (r.takes.length >= 30 && retry) {
       warn('limit')
@@ -573,6 +688,7 @@ export function usePractice(save: (p: Practice) => void) {
     play,
     silence,
     skipCue,
+    repeat: () => repeat(run.current),
     pause,
     reset,
     start,

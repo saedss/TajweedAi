@@ -1,9 +1,11 @@
+import type { Script } from './cue-phrases.ts'
 import type { AssessmentEvent, Articulation } from './events.ts'
 
 type Feedback = {
   text: string
   detail: string
   specific: boolean
+  script?: Script
 }
 
 // Only the presentation of an existing Nabr finding changes. No phoneme-to-
@@ -39,23 +41,33 @@ const heardName: Record<NonNullable<Articulation['heard']>, string> = {
   undoubled: 'تخفيف الصاد',
 }
 
-// Use the same short, vowelled script on screen and in the tutor request.
-// A contrast is spoken only when the report explicitly supports both sides.
-const contrasts = new Map<string, string>([
-  ['sad:sin', 'صَادٌ مُفَخَّمَةٌ، لَا سِينٌ.'],
-  ['ta:taa', 'طَاءٌ مُفَخَّمَةٌ، لَا تَاءٌ.'],
-  ['sad-kasra:fatha', 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَفْتَحْهَا.'],
-  ['sad-kasra:damma', 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَضُمَّهَا.'],
-  ['sad-kasra:long-i', 'اِكْسِرِ الصَّادَ دُونَ مَدٍّ.'],
-  ['sad-kasra:sukun', 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تُسَكِّنْهَا.'],
-  ['ra:kasra', 'اِفْتَحِ الرَّاءَ وَفَخِّمْهَا، وَلَا تَكْسِرْهَا.'],
-  ['ra:damma', 'اِفْتَحِ الرَّاءَ وَفَخِّمْهَا، وَلَا تَضُمَّهَا.'],
-  ['ra-alif:fatha', guidance['ra-alif']],
-  ['ra-alif:long-i', 'مُدَّ بَعْدَ الرَّاءِ أَلِفًا، لَا يَاءً.'],
-  ['ra-alif:long-u', 'مُدَّ بَعْدَ الرَّاءِ أَلِفًا، لَا وَاوًا.'],
-  ['ta-fatha:kasra', 'وَصْلًا، اِفْتَحِ الطَّاءَ وَلَا تَكْسِرْهَا.'],
-  ['ta-fatha:damma', 'وَصْلًا، اِفْتَحِ الطَّاءَ وَلَا تَضُمَّهَا.'],
-  ['ta-fatha:long-a', 'وَصْلًا، اِفْتَحِ الطَّاءَ دُونَ مَدٍّ.'],
+// The full contrast stays on screen. Only a checked target can select
+// a shorter spoken prompt. Never derive one from the raw phoneme index.
+const sirat: Record<Articulation['target'], Script> = {
+  sad: ['فَخِّمِ الصَّادَ.', 'الصَّادُ مُفَخَّمَةٌ مَعَ الْكَسْرِ.'],
+  'sad-kasra': ['اِكْسِرِ الصَّادَ.', 'الصَّادُ مُشَدَّدَةٌ وَكَسْرَتُهَا قَصِيرَةٌ.'],
+  'sad-shadda': ['شَدِّدِ الصَّادَ.', 'الصَّادُ هُنَا مُشَدَّدَةٌ وَمَكْسُورَةٌ.'],
+  ra: ['اِفْتَحِ الرَّاءَ.', 'الرَّاءُ مَفْتُوحَةٌ، فَفَخِّمْهَا.'],
+  'ra-alif': ['وَصْلًا، مُدَّ الْأَلِفَ.', 'عِنْدَ الْوَصْلِ، مِقْدَارُ الْمَدِّ حَرَكَتَانِ.'],
+  ta: ['فَخِّمِ الطَّاءَ.', 'الطَّاءُ مُفَخَّمَةٌ وَصْلًا وَوَقْفًا.'],
+  'ta-fatha': ['وَصْلًا، اِفْتَحِ الطَّاءَ.', 'الْفَتْحَةُ قَصِيرَةٌ عِنْدَ الْوَصْلِ.'],
+}
+
+const contrasts = new Map<string, [caption: string, explanation?: string]>([
+  ['sad:sin', ['صَادٌ مُفَخَّمَةٌ، لَا سِينٌ.', 'الصَّادُ مُفَخَّمَةٌ، فَلَا تَجْعَلْهَا سِينًا.']],
+  ['ta:taa', ['طَاءٌ مُفَخَّمَةٌ، لَا تَاءٌ.', 'الطَّاءُ مُفَخَّمَةٌ، فَلَا تَجْعَلْهَا تَاءً.']],
+  ['sad-kasra:fatha', ['اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَفْتَحْهَا.', 'الصَّادُ الْمُشَدَّدَةُ مَكْسُورَةٌ، لَا مَفْتُوحَةٌ.']],
+  ['sad-kasra:damma', ['اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَضُمَّهَا.', 'الصَّادُ الْمُشَدَّدَةُ مَكْسُورَةٌ، لَا مَضْمُومَةٌ.']],
+  ['sad-kasra:long-i', ['اِكْسِرِ الصَّادَ دُونَ مَدٍّ.', 'الْكَسْرَةُ قَصِيرَةٌ، فَلَا تَمُدَّهَا.']],
+  ['sad-kasra:sukun', ['اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تُسَكِّنْهَا.', 'الصَّادُ الْمُشَدَّدَةُ مَكْسُورَةٌ، فَلَا تُسَكِّنْهَا.']],
+  ['ra:kasra', ['اِفْتَحِ الرَّاءَ وَفَخِّمْهَا، وَلَا تَكْسِرْهَا.', 'الرَّاءُ مَفْتُوحَةٌ، لَا مَكْسُورَةٌ.']],
+  ['ra:damma', ['اِفْتَحِ الرَّاءَ وَفَخِّمْهَا، وَلَا تَضُمَّهَا.', 'الرَّاءُ مَفْتُوحَةٌ، لَا مَضْمُومَةٌ.']],
+  ['ra-alif:fatha', [guidance['ra-alif']]],
+  ['ra-alif:long-i', ['مُدَّ بَعْدَ الرَّاءِ أَلِفًا، لَا يَاءً.', 'بَعْدَ الرَّاءِ أَلِفٌ، لَا يَاءٌ.']],
+  ['ra-alif:long-u', ['مُدَّ بَعْدَ الرَّاءِ أَلِفًا، لَا وَاوًا.', 'بَعْدَ الرَّاءِ أَلِفٌ، لَا وَاوٌ.']],
+  ['ta-fatha:kasra', ['وَصْلًا، اِفْتَحِ الطَّاءَ وَلَا تَكْسِرْهَا.', 'الطَّاءُ مَفْتُوحَةٌ وَصْلًا، لَا مَكْسُورَةٌ.']],
+  ['ta-fatha:damma', ['وَصْلًا، اِفْتَحِ الطَّاءَ وَلَا تَضُمَّهَا.', 'الطَّاءُ مَفْتُوحَةٌ وَصْلًا، لَا مَضْمُومَةٌ.']],
+  ['ta-fatha:long-a', ['وَصْلًا، اِفْتَحِ الطَّاءَ دُونَ مَدٍّ.']],
 ])
 
 export function siratFeedback(e: AssessmentEvent): Feedback | undefined {
@@ -78,6 +90,7 @@ export function siratFeedback(e: AssessmentEvent): Feedback | undefined {
       text: guidance['sad-shadda'],
       detail: 'يُحتمل أن تكون الصاد مخفّفة بدلًا من مشدّدة.',
       specific: true,
+      script: sirat['sad-shadda'],
     }
   }
   if (
@@ -88,7 +101,8 @@ export function siratFeedback(e: AssessmentEvent): Feedback | undefined {
   if (code === 'letters_mismatch' && articulation && articulation.target !== 'sad-shadda') {
     const { target, heard } = articulation
     const stopSensitive = target === 'ta-fatha' || target === 'ra-alif'
-    const text = heard ? contrasts.get(target + ':' + heard) : guidance[target]
+    const contrast = heard ? contrasts.get(target + ':' + heard) : undefined
+    const text = heard ? contrast?.[0] : guidance[target]
     if (text && !(stopSensitive && e.pause === 'stop')) {
       return {
         text,
@@ -96,6 +110,7 @@ export function siratFeedback(e: AssessmentEvent): Feedback | undefined {
           ? 'يُحتمل أن نَبْر سمع ' + heardName[heard] + ' بدلًا من ' + expected[target] + '.'
           : 'موضع المراجعة المحتمل هو ' + expected[target] + '.',
         specific: true,
+        script: [sirat[target][0], contrast?.[1] ?? sirat[target][1]],
       }
     }
   }

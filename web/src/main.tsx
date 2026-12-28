@@ -49,6 +49,7 @@ import {
   type Mode,
   type Practice,
 } from './preferences.ts'
+import { LastResponse, ResponseTimes } from './ResponseTimes.tsx'
 import { Reading } from './Reading.tsx'
 import { Idle, Modal, Transport, Replay, ReferenceButton, message } from './Controls.tsx'
 import { usePractice } from './practice.ts'
@@ -87,6 +88,7 @@ function App() {
     if (!id && location.hash.startsWith('#practice/')) history.replaceState(null, '', location.pathname)
   }
   const [arabicCues, setArabicCues] = useState(false)
+  const [fastCues, setFastCues] = useState(false)
   const [remote, setRemote] = useState(false)
   const ar = s.lang === 'ar',
     t = (arabic: string, english: string) => (ar ? arabic : english)
@@ -128,6 +130,7 @@ function App() {
     show(undefined)
     setRemote(false)
     setArabicCues(false)
+    setFastCues(false)
     p.silence()
   }
   function drill(surah: number, n: number, id?: string) {
@@ -181,6 +184,7 @@ function App() {
       check,
       parent,
       arabicCues && !!cap?.arabicCues,
+      fastCues && !!cap?.fastCues,
     )
   }
   function see() {
@@ -564,25 +568,39 @@ function App() {
                   {cue.text}
                 </p>
                 <small>
-                  {cue.status === 'checking'
-                    ? t('الميكروفون مغلق · جارٍ التحقّق من الملاحظة…', 'Mic off · checking Nabr feedback…')
-                    : cue.status === 'connecting'
+                  {r.fastCues && cue.status !== 'error' && cue.status !== 'closed'
+                    ? cue.status === 'speaking'
                       ? t(
-                          'الميكروفون مغلق · جارٍ إعداد الإرشاد بالفصحى…',
-                          'Mic off · preparing the Arabic tip…',
+                          'ابدأ من أوّل الآية لمقاطعة المرشد. سيُستأنف التقييم تلقائيًّا.',
+                          'Start the ayah again to interrupt. Grading resumes automatically.',
                         )
-                      : cue.status === 'speaking'
-                        ? t('إرشاد بالفصحى · الميكروفون مغلق', 'Arabic coach speaking · mic off')
-                        : cue.status === 'error'
-                          ? t(
-                              'تعذّر تشغيل الصوت. اقرأ الملاحظة وأعِد المحاولة.',
-                              'Voice unavailable. Read the tip and try again.',
-                            )
-                          : t(
-                              'ملاحظة مبدئية · اختر «أعد الآية» للمحاولة من جديد',
-                              'Tentative feedback · tap Repeat ayah to try again',
-                            )}
+                      : t(
+                          'الميكروفون محلّي فقط · جارٍ التحقّق من الإرشاد…',
+                          'Local mic only · checking the correction…',
+                        )
+                    : cue.status === 'checking'
+                      ? t(
+                          'الميكروفون مغلق · جارٍ التحقّق من الملاحظة…',
+                          'Mic off · checking Nabr feedback…',
+                        )
+                      : cue.status === 'connecting'
+                        ? t(
+                            'الميكروفون مغلق · جارٍ إعداد الإرشاد بالفصحى…',
+                            'Mic off · preparing the Arabic tip…',
+                          )
+                        : cue.status === 'speaking'
+                          ? t('إرشاد بالفصحى · الميكروفون مغلق', 'Arabic coach speaking · mic off')
+                          : cue.status === 'error'
+                            ? t(
+                                'تعذّر تشغيل الصوت. اقرأ الملاحظة وأعِد المحاولة.',
+                                'Voice unavailable. Read the tip and try again.',
+                              )
+                            : t(
+                                'ملاحظة مبدئية · اختر «أعد الآية» للمحاولة من جديد',
+                                'Tentative feedback · tap Repeat ayah to try again',
+                              )}
                 </small>
+                <LastResponse timing={r.timings.at(-1)} t={t} />
               </aside>
             )}
             {['paused', 'boundary'].includes(phase) && !exam && (
@@ -768,7 +786,7 @@ function App() {
               <strong>
                 {title(s.surah)} · {label(s.mode)}
               </strong>
-              <span>{modeInfo[s.mode][ar ? 0 : 1]}</span>
+              {!arabicCues && <span>{modeInfo[s.mode][ar ? 0 : 1]}</span>}
               {s.mode === 'exam' && (
                 <label className="setting">
                   {t('إخفاء النص', 'Hide text')}
@@ -786,6 +804,7 @@ function App() {
                   onClick={() => {
                     setRemote(false)
                     setArabicCues(false)
+                    setFastCues(false)
                     show('keys')
                   }}
                 >
@@ -802,6 +821,7 @@ function App() {
                     onChange={() => {
                       setRemote(!remote)
                       setArabicCues(false)
+                      setFastCues(false)
                     }}
                   />
                 </label>
@@ -813,15 +833,36 @@ function App() {
                     <input
                       type="checkbox"
                       checked={arabicCues}
-                      onChange={(e) => setArabicCues(e.target.checked)}
+                      onChange={(e) => {
+                        setArabicCues(e.target.checked)
+                        setFastCues(false)
+                      }}
                     />
                   </label>
                   <small>
                     {t(
-                      'عندما يرصد نَبْر خطأً محتملًا، حتى في أثناء الآية، يتوقّف الميكروفون وتسمع تنبيهًا خفيفًا. يقدّم GPT-Live الإرشاد بالفصحى بصوتٍ رجاليٍّ اصطناعيّ. نرسل إليه الملاحظة فقط دون تلاوتك. قد يخطئ التقييم وقد تُحتسب رسوم على ما يصل إلى ٣٠ مكالمة تصحيح في الجلسة.',
-                      'When Nabr flags a possible issue, even mid-ayah, the mic stops and a soft tap sounds. A male GPT-Live AI voice explains in formal Arabic. Only the tip goes to GPT-Live. Experimental findings can be wrong. Up to 30 correction calls per session may incur charges.',
+                      'عند ملاحظة محتملة يتوقّف إرسال الصوت إلى نَبْر وتسمع تنبيهًا. يقرأ صوت رجاليّ اصطناعيّ الإرشاد فقط. لا تُرسل تلاوتك إلى GPT-Live. قد يُخطئ التقييم وتُحتسب رسوم على ما يصل إلى ٣٠ مكالمة.',
+                      'A tap signals a possible issue. Streaming to Nabr stops. A male AI voice reads the tip. GPT-Live never receives your recitation. Findings can be wrong. Up to 30 calls may be billed.',
                     )}
                   </small>
+                  {arabicCues && cap.fastCues && (
+                    <div className="fast-option">
+                      <label className="setting cue-consent">
+                        {t('تصحيح سريع ومتابعة تلقائية', 'Fast, hands-free corrections')}
+                        <input
+                          type="checkbox"
+                          checked={fastCues}
+                          onChange={(e) => setFastCues(e.target.checked)}
+                        />
+                      </label>
+                      <small>
+                        {t(
+                          'يبقى الميكروفون مفتوحًا محليًّا لتقاطع المرشد. يستأنف نَبْر من أول الآية تلقائيًّا. اتصال GPT-Live مدفوع حتى في الصمت، بحدّ أدنى ١٥ ثانية وانتظار حتى دقيقة لكل محاولة.',
+                          'The mic stays on locally so you can interrupt. Nabr resumes from the start of the ayah. GPT-Live bills even in silence, with a 15-second minimum and up to a minute of waiting per attempt.',
+                        )}
+                      </small>
+                    </div>
+                  )}
                 </>
               )}
               {remote &&
@@ -855,7 +896,7 @@ function App() {
                   )}
                 </p>
               )}
-              {remote && (
+              {remote && !arabicCues && (
                 <small>
                   {t(
                     'قد تظهر ملاحظات مبدئية عن الكلمات والحروف والمد والغنّة. لا نقدّر عدد الحركات من التعرّف على الكلمات.',
@@ -959,6 +1000,7 @@ function App() {
                   <bdi>{formatTime(k.ms)}</bdi>
                 </div>
               ))}
+              {!detail && <ResponseTimes timings={r.timings} t={t} />}
               {!detail && <Replay p={p} t={t} />}
               {r.session && !detail && (
                 <Findings session={r.session} update={updateSession} t={t} drill={drill} />

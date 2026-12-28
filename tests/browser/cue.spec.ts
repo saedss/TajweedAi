@@ -9,7 +9,7 @@ declare global {
   }
 }
 
-// Exercise each browser's real Web Audio, MediaRecorder and decode paths.
+// Exercise each browser's real Web Audio, PCM capture and playback paths.
 // Only the peer is replaced. The test signal is routed to zero gain.
 for (const match of [true, false])
   test(

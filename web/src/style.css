@@ -1466,3 +1466,33 @@ main:has(.transport) .current .rosette:after {
 .voice-feedback small {
   color: var(--jade);
 }
+
+.fast-option,
+.response-times {
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+.fast-option .setting {
+  color: var(--jade);
+  margin: 0 0 4px;
+}
+.response-times details {
+  margin-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+.response-times summary {
+  padding-block: 12px;
+  cursor: pointer;
+}
+.response-time {
+  display: inline-block;
+  margin-inline: 8px;
+  color: var(--gold);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.response-time[data-met='true'] {
+  color: var(--jade);
+}

@@ -454,3 +454,95 @@ test('a cue stops at 22 seconds and cannot consume the 180-second question budge
   service.close(live.id)
   t.mock.timers.reset()
 })
+
+test('prepared WebRTC starts with silent instructions and no input, then delivers one server instruction after startup', async (t) => {
+  const { service, posts, messages, send } = await fake(t, fixtureVoice)
+  const current = { ...session, mode: 'live' as const }
+  for (const mode of ['exam', 'ayah', 'learn'] as const)
+    await assert.rejects(service.prepare({ ...current, mode }, offer))
+  assert.equal(posts.length, 0)
+  assert.deepEqual(await service.prepare(current, offer), { sdp: 'answer' })
+  const config = JSON.parse(JSON.stringify(posts[0])).session
+  assert.equal(config.input, undefined)
+  assert.equal(config.store, false)
+  assert.equal(config.speech_eagerness, 'high')
+  assert.deepEqual(config.client.data_channel.allowed_client_events, ['session.close'])
+  assert.deepEqual(config.audio.output.voice, { id: fixtureVoice.id })
+  assert.ok(config.instructions.includes(fixtureVoice.prompt))
+  assert.match(config.instructions, /Stay silent/)
+  assert.match(config.instructions, /Modern Standard Arabic/)
+  assert.match(config.instructions, /distinct natural pause/)
+  const cue = 'اِكْسِرِ الصَّادَ.'
+  assert.ok(!JSON.stringify(config).includes(cue))
+  assert.throws(() => service.speak(current.id, 'stale', cue))
+  assert.throws(() => service.speak(current.id, current.attemptId, 'untrusted'))
+  service.speak(current.id, current.attemptId, cue)
+  assert.throws(() => service.speak(current.id, current.attemptId, cue))
+  assert.equal(messages.length, 0)
+  send({ type: 'session.started' })
+  send({ type: 'session.started' })
+  await t.waitFor(() => assert.equal(messages.length, 1))
+  assert.equal(messages[0].type, 'session.instructions.append')
+  assert.equal(messages[0].delegation_id, null)
+  assert.ok(messages[0].event_id)
+  assert.equal(messages[0].content, 'Say exactly now ' + JSON.stringify(cue))
+  assert.throws(() => service.speak(current.id, current.attemptId, cue))
+  service.close(current.id)
+  await t.waitFor(() => assert.equal(messages.length, 2))
+  assert.equal(messages[1].type, 'session.close')
+})
+
+test('a prepared voice closes on unsolicited speech, learner speech or delegation', async (t) => {
+  const { service, messages, send } = await fake(t)
+  const live = { ...session, mode: 'live' as const }
+  for (const event of [
+    { type: 'session.output_transcript.delta', delta: 'unsolicited' },
+    { type: 'session.input_transcript.delta', delta: 'unexpected' },
+    reply,
+  ]) {
+    await service.prepare(live, offer)
+    send({ type: 'session.started' })
+    send(event)
+    await t.waitFor(() => assert.equal(service.active(live.id), false))
+    assert.throws(() => service.speak(live.id, live.attemptId, 'اِكْسِرِ الصَّادَ.'))
+  }
+  assert.ok(messages.every((m) => m.type === 'session.close'))
+})
+
+test('prepared voice enforces 60s ready, 22s after cue and shared 660s including minimum charges', async (t) => {
+  const { service } = await fake(t)
+  const live = { ...session, mode: 'live' as const }
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const prepare = (id: number) => service.prepare({ ...live, attemptId: String(id) }, offer)
+  await prepare(0)
+  t.mock.timers.tick(59_999)
+  assert.ok(service.active(live.id))
+  t.mock.timers.tick(1)
+  assert.equal(service.active(live.id), false)
+  await prepare(1)
+  t.mock.timers.tick(58_000)
+  service.speak(live.id, '1', 'اِكْسِرِ الصَّادَ.')
+  t.mock.timers.tick(21_999)
+  assert.ok(service.active(live.id))
+  t.mock.timers.tick(1)
+  assert.equal(service.active(live.id), false)
+  // 60s + 80s + 8x60s + a quick close (15s) = 635s.
+  for (let i = 2; i < 10; i++) {
+    await prepare(i)
+    t.mock.timers.tick(60_000)
+  }
+  await prepare(10)
+  service.close(live.id)
+  await prepare(11)
+  t.mock.timers.tick(10_000)
+  service.speak(live.id, '11', 'اِكْسِرِ الصَّادَ.')
+  t.mock.timers.tick(14_999)
+  assert.ok(service.active(live.id))
+  t.mock.timers.tick(1)
+  assert.equal(service.active(live.id), false)
+  await assert.rejects(prepare(12), { message: 'tutor-limit' })
+  await assert.rejects(service.open(live, offer, undefined, 'اِكْسِرِ الصَّادَ.'), { message: 'tutor-limit' })
+  await service.open(live, offer)
+  service.close(live.id)
+  t.mock.timers.reset()
+})

@@ -1,4 +1,4 @@
-// Replace the peer while exercising native MediaStream, MediaRecorder and
+// Replace the peer while exercising native MediaStream, AudioWorklet and
 // Web Audio nodes. Mute the generated test tone at the final output only.
 declare global {
   interface Window {
@@ -8,20 +8,28 @@ declare global {
       sentAudio: boolean
       played: number
       inputs: MediaStreamTrack[]
+      stopped: number
+      speak?: (duration?: number, override?: string) => void
     }
   }
 }
-export function installVoicePeer(transcript: string) {
+export function installVoicePeer(transcript: string | null) {
   const state = (window.cueTest = {
     statuses: [] as string[],
     requests: 0,
     sentAudio: false as boolean,
     played: 0,
+    stopped: 0,
     inputs: [] as MediaStreamTrack[],
   })
   const makePlayer = AudioContext.prototype.createBufferSource
   AudioContext.prototype.createBufferSource = function () {
     const node = makePlayer.call(this)
+    const disconnect = node.disconnect.bind(node)
+    node.disconnect = (() => {
+      if (node.onended === null) state.stopped++
+      disconnect()
+    }) as typeof node.disconnect
     const connect = node.connect.bind(node)
     node.connect = (() => {
       state.played++
@@ -60,19 +68,23 @@ export function installVoicePeer(transcript: string) {
       osc.connect(target)
       this.ontrack({ track: target.stream.getAudioTracks()[0] })
       this.channel.onmessage({ data: JSON.stringify({ type: 'session.started' }) })
-      osc.start(ctx.currentTime + 0.25)
-      osc.stop(ctx.currentTime + 0.75)
-      setTimeout(() => {
-        const samples = new Float32Array(2048)
-        monitor.getFloatTimeDomainData(samples)
-        state.sentAudio ||= samples.some((n) => n !== 0)
-        this.channel.onmessage({
-          data: JSON.stringify({
-            type: 'session.output_transcript.delta',
-            delta: transcript,
-          }),
-        })
-      }, 500)
+      const speak = (duration = 0.5, override?: string) => {
+        osc.start(ctx.currentTime + 0.12)
+        osc.stop(ctx.currentTime + 0.12 + duration)
+        setTimeout(() => {
+          const samples = new Float32Array(2048)
+          monitor.getFloatTimeDomainData(samples)
+          state.sentAudio ||= samples.some((n) => n !== 0)
+          this.channel.onmessage({
+            data: JSON.stringify({
+              type: 'session.output_transcript.delta',
+              delta: override ?? transcript,
+            }),
+          })
+        }, 300)
+      }
+      if (transcript === null) window.cueTest.speak = speak
+      else speak()
     }
     close() {
       void this.ctx.close()

@@ -18,6 +18,9 @@ The [OpenAPI 3.1 document](../contracts/openapi.json) describes JSON over HTTPS 
 | `DELETE /sessions/{id}` | Close both audio routes and erase the report. |
 | `DELETE /guest` | Stop this guest's streams, remove all owned reports and expire the cookie. |
 | `POST /sessions/{id}/tutor` | With the grading socket closed and separate explicit consent, send an audio and data channel SDP offer plus current attempt ID. Apply the returned SDP answer to a fresh WebRTC peer. |
+| `POST /sessions/{id}/tutor/prepare` | During a live, explicitly opted-in fast attempt, send `attemptId`, `sdp` and `consent: true`. Apply the returned SDP once. Use only a synthetic silent outbound track. |
+| `POST /sessions/{id}/tutor/speak` | After `park` and `session.started`, send `attemptId` and `cueSeq` only. A 204 response accepts a request for one server-selected cue. Verify its audio independently. |
+| `DELETE /sessions/{id}/tutor/prepared/{attemptId}` | Cancel only the matching prepared peer. An older attempt cannot close a newer peer. |
 | `GET /sessions/{id}/tutor` | Poll every two seconds for active state and an optional retry or reference action. Honor the action once, close the tutor, then return control to the learner. |
 | `DELETE /sessions/{id}/tutor` | Close the sideband and voice session. Also destroy the peer and release its microphone locally. |
 
@@ -29,9 +32,13 @@ A connected request body can look like this.
 {"surah":1,"from":1,"to":7,"language":"ar-EG","mode":"ayah","consent":true}
 ```
 
-The client must explicitly explain recipients and collect consent before setting either consent flag. Local practice and the guided demonstration never call these session endpoints.
+The client must explicitly explain recipients and collect consent before setting any consent flag. Local practice and the guided demonstration never call these session endpoints.
 
-The optional capability `arabicCues` advertises experimental one-way voice reminders in Standard Arabic. Voice selection and instructions stay on the server. The validated grading list is still `interruptible`. Only after separate consent, send `arabicCues: true` on a Live coach start. On the first eligible live review finding, coalesce related messages for up to 40 ms. Stop the mic immediately, even mid-ayah. Park the attempt, recheck the updated events and send `cueSeq` alongside `attemptId`, `consent: true` and the WebRTC offer to the tutor endpoint. The server rejects disputed, stale, invented and repeated prompts. A recorded attempt `cueSeq` means a one-shot request was reserved, not that speech played. Omit the field for a separately authorized question. Use Retry for any subsequent capture after parking.
+The optional capability `arabicCues` advertises experimental one-way voice reminders in Standard Arabic. Voice selection and instructions stay on the server. The validated grading list is still `interruptible`. Only after separate consent, send `arabicCues: true` on a Live coach start. On the first eligible live review finding, coalesce related messages for up to 40 ms. For on-demand corrections, stop the mic immediately, even mid-ayah. Park the attempt, recheck the updated events and send `cueSeq` alongside `attemptId`, `consent: true` and the WebRTC offer to the tutor endpoint. The server rejects disputed, stale, invented and repeated prompts. A recorded attempt `cueSeq` means a one-shot request was reserved, not that speech played. Omit the field for a separately authorized question. Use Retry for any subsequent capture after parking.
+
+With the additional `fastCues` capability, a user may opt in to **both** `arabicCues: true` and `fastCues: true`. Explain that keeping the connection ready incurs charges even in silence. Prepare once after the grading socket becomes ready. Keep the live microphone isolated from the voice peer. On a finding, halt grading and local recording, retaining only local input level detection. Park and recheck the report, then use the prepared speak endpoint. Match each segment against the ordered [Arabic script](../shared/arabic-cue.ts) before playback. Pause, finish, skip, backgrounding or an error must release the mic and cancel all buffered output. Only the still-running mic may continue automatically through a new retry after successful playback or local interruption. Never silently create an additional connection for the same attempt. Manual Q&A remains separate.
+
+The optional `reportedAtMs` on an event envelope is the server wall clock in milliseconds at receipt of the Nabr finding. It never becomes a stored observation. Use it for alert-to-playback timing only when clocks are synchronized, as on the same Mac. Otherwise measure from client receipt. Exclude Nabr recognition and grading time from this metric.
 
 The optional `localSettings` flag is specific to the [private Mac launcher](keychain.md). The local credential form and its loopback-only endpoint are outside the portable API.
 

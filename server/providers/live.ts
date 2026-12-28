@@ -6,6 +6,8 @@ import type { CoachVoice } from '../coach-voice.ts'
 import {
   contextFor,
   cueSession,
+  silentCueSession,
+  speakInstruction,
   intent,
   runTutorTool,
   questionSession,
@@ -29,12 +31,14 @@ type Usage = { ms: number; calls: number }
 type Connection = {
   context: TutorContext
   allowance: Usage
+  minimumMs: number
   socket?: WebSocket
   idle?: NodeJS.Timeout
   limit?: NodeJS.Timeout
   drain?: NodeJS.Timeout
   action?: TutorAction
   started: number
+  prepared?: { started: boolean; pending?: string; sent: boolean }
   transcript: string
   seen: Set<string>
 }
@@ -53,6 +57,10 @@ const network: Transport = {
 const idleMs = 25000
 const manualLimits = { maxCalls: 3, callMs: 90_000, budgetMs: 180_000 }
 const cueLimits = { maxCalls: 30, callMs: 22_000, budgetMs: 30 * 22_000 }
+const readyMs = 60_000
+// GPT-Live charges WebRTC initialization against the first 15 s of duration.
+// Reserve it even when a correction is skipped or negotiation fails.
+const cueMinimumMs = 15_000
 const reason = 'tutor-unavailable'
 
 export class TutorService {
@@ -72,9 +80,69 @@ export class TutorService {
     return { active: !!call, ...(call?.action ? { action: call.action } : {}) }
   }
 
-  async open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string) {
+  open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string) {
+    return this.connect(session, sdp, finding, cue)
+  }
+
+  prepare(session: Session, sdp: string) {
+    return this.connect(session, sdp, undefined, undefined, true)
+  }
+
+  speak(id: string, attemptId: string, cue: string) {
+    const call = this.connections.get(id)
+    if (
+      !call?.prepared ||
+      call.context.session.attemptId !== attemptId ||
+      call.prepared.sent ||
+      call.prepared.pending ||
+      call.socket?.readyState !== WebSocket.OPEN
+    )
+      throw new Error(reason)
+    const elapsed = Math.max(0, Date.now() - call.started)
+    const remaining = cueLimits.budgetMs - call.allowance.ms - elapsed
+    if (remaining <= 0 || elapsed >= readyMs) {
+      this.close(id)
+      throw new Error('tutor-limit')
+    }
+    call.prepared.pending = speakInstruction(cue)
+    clearTimeout(call.limit)
+    call.limit = setTimeout(
+      () => {
+        if (this.connections.get(id) === call) this.close(id)
+      },
+      Math.min(cueLimits.callMs, remaining),
+    ).unref()
+    this.flush(call)
+  }
+
+  private flush(call: Connection) {
+    // The browser can receive session.started before the sideband does.
+    const state = call.prepared
+    if (!state?.started || !state.pending || state.sent) return
+    const socket = call.socket
+    if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 16000) throw new Error(reason)
+    const content = state.pending
+    state.pending = undefined
+    state.sent = true
+    socket.send(
+      JSON.stringify({
+        type: 'session.instructions.append',
+        event_id: randomUUID(),
+        delegation_id: null,
+        content,
+      }),
+    )
+  }
+
+  private async connect(
+    session: Session,
+    sdp: string,
+    finding?: AssessmentEvent,
+    cue?: string,
+    prepare = false,
+  ) {
     const { id } = session
-    const oneShot = cue !== undefined
+    const oneShot = prepare || cue !== undefined
     const { apiKey, model = 'gpt-live-1.2', coachVoice } = this.config
     if (
       this.active(id) ||
@@ -89,7 +157,11 @@ export class TutorService {
       /^m=(?!audio |application )/m.test(sdp)
     )
       throw new Error(reason)
-    const prompt = oneShot ? cueSession(cue, coachVoice) : undefined
+    const prompt = prepare
+      ? silentCueSession(coachVoice)
+      : cue !== undefined
+        ? cueSession(cue, coachVoice)
+        : undefined
     const events = ['session.started', 'session.closed', 'error']
     if (oneShot) events.push('session.output_transcript.delta')
     // A cue is already scoped to one opted-in attempt by the session service.
@@ -102,12 +174,16 @@ export class TutorService {
     }
     const allowance = oneShot ? usage.cues : usage.manual
     const { maxCalls, callMs, budgetMs } = oneShot ? cueLimits : manualLimits
-    if (allowance.calls >= maxCalls || allowance.ms >= budgetMs) throw new Error('tutor-limit')
+    const minimumMs = oneShot ? cueMinimumMs : 0
+    if (allowance.calls >= maxCalls || allowance.ms >= budgetMs || allowance.ms + minimumMs > budgetMs)
+      throw new Error('tutor-limit')
     allowance.calls++
     const call: Connection = {
       context: oneShot ? { session } : contextFor({ ...session }, finding),
       allowance,
+      minimumMs,
       started: Date.now(),
+      prepared: prepare ? { started: false, sent: false } : undefined,
       transcript: '',
       seen: new Set(),
     }
@@ -120,8 +196,8 @@ export class TutorService {
       clearTimeout(call.idle)
       call.idle = setTimeout(stop, idleMs).unref()
     }
-    call.limit = setTimeout(stop, Math.min(callMs, budgetMs - allowance.ms)).unref()
-    resetIdle()
+    call.limit = setTimeout(stop, Math.min(prepare ? readyMs : callMs, budgetMs - allowance.ms)).unref()
+    if (!prepare) resetIdle()
     try {
       const authorization = 'Bearer ' + apiKey
       const response = await this.transport.post(endpoint, {
@@ -172,9 +248,17 @@ export class TutorService {
             // No delegation or learner speech is permitted in this route.
             if (
               event.type === 'session.delegation.created' ||
+              (call.prepared &&
+                !call.prepared.sent &&
+                event.type === 'session.output_transcript.delta' &&
+                event.delta?.trim()) ||
               (event.type === 'session.input_transcript.delta' && event.delta?.trim())
             )
-              stop()
+              return stop()
+            if (event.type === 'session.started' && call.prepared) {
+              call.prepared.started = true
+              this.flush(call)
+            }
             return
           }
           if (event.type === 'session.input_transcript.delta' && event.delta) {
@@ -242,10 +326,11 @@ export class TutorService {
     const call = this.connections.get(id)
     if (!call) return
     this.connections.delete(id)
-    call.allowance.ms += Math.max(0, Date.now() - call.started)
+    call.allowance.ms += Math.max(call.minimumMs, Date.now() - call.started)
     clearTimeout(call.limit)
     clearTimeout(call.idle)
     call.transcript = ''
+    call.prepared = undefined
     this.drain(call)
   }
 }

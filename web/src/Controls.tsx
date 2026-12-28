@@ -1,3 +1,4 @@
+import { LastResponse } from './ResponseTimes.tsx'
 import { useEffect, useRef, type ReactNode } from 'react'
 import {
   CirclePlay,
@@ -201,23 +202,26 @@ export function Transport({
     check = phase === 'check'
   const { mode, to, lang } = r.options
   const next = phase === 'boundary' && r.ayah < to
-  const label = check
-    ? t('اختبار الصوت', 'Sound check')
-    : phase === 'opening'
-      ? t('تشغيل الميكروفون…', 'Opening microphone…')
-      : phase === 'connecting'
-        ? t('جارٍ الاتصال…', 'Connecting…')
-        : phase === 'finalizing'
-          ? t('تحليل ما أُرسل…', 'Finalizing…')
-          : on
-            ? t('جارٍ التسجيل', 'Recording')
-            : phase === 'boundary'
-              ? t('نهاية الآية', 'Ayah complete')
-              : t('متوقّف مؤقتًا', 'Paused')
+  const local = phase === 'coaching' && r.fastCues
+  const label = local
+    ? t('الميكروفون محلّي فقط', 'Local mic only')
+    : check
+      ? t('اختبار الصوت', 'Sound check')
+      : phase === 'opening'
+        ? t('تشغيل الميكروفون…', 'Opening microphone…')
+        : phase === 'connecting'
+          ? t('جارٍ الاتصال…', 'Connecting…')
+          : phase === 'finalizing'
+            ? t('تحليل ما أُرسل…', 'Finalizing…')
+            : on
+              ? t('جارٍ التسجيل', 'Recording')
+              : phase === 'boundary'
+                ? t('نهاية الآية', 'Ayah complete')
+                : t('متوقّف مؤقتًا', 'Paused')
   return (
     <section className="transport">
       <div className="meter">
-        {(on || check) && (
+        {(on || check || local) && (
           <>
             <span className="arc">
               <svg viewBox="0 0 50 50">
@@ -245,8 +249,13 @@ export function Transport({
       </div>
       {phase === 'coaching' ? (
         <div className="rows actions">
-          <button className="primary" onClick={p.skipCue}>
-            {t('تخطّ الإرشاد', 'Skip cue')}
+          {local && r.cue?.status === 'speaking' && (
+            <button className="primary" onClick={p.repeat}>
+              {t('أعيد الآن', 'Repeat now')}
+            </button>
+          )}
+          <button className={local ? 'outline' : 'primary'} onClick={p.skipCue}>
+            {local ? t('تخطّ وتوقّف', 'Skip and pause') : t('تخطّ الإرشاد', 'Skip cue')}
           </button>
           <button className="outline" onClick={() => void p.finish()}>
             <Square />
@@ -316,9 +325,20 @@ export function Transport({
       {!r.online && <small>{t('تدريب ذاتي · بلا تقييم آلي', 'Self-practice · no AI assessment')}</small>}
       {r.online && (
         <small>
-          {r.arabicCues
-            ? t('Nabr · تصحيح بالفصحى من GPT-Live', 'Nabr · Standard Arabic tips with GPT-Live')
-            : 'Nabr · ' + t('تقييم متصل', 'Connected practice')}{' '}
+          {on && r.fastCues ? (
+            <>
+              {r.voice === 'ready'
+                ? t('نَبْر · المرشد جاهز', 'Nabr · Coach ready')
+                : r.voice === 'unavailable'
+                  ? t('نَبْر · إرشاد مكتوب فقط', 'Nabr · Text only')
+                  : t('نَبْر · جارٍ توصيل المرشد…', 'Nabr · Connecting coach…')}
+              <LastResponse timing={r.timings.at(-1)} t={t} />
+            </>
+          ) : r.arabicCues ? (
+            t('Nabr · تصحيح بالفصحى من GPT-Live', 'Nabr · Standard Arabic tips with GPT-Live')
+          ) : (
+            'Nabr · ' + t('تقييم متصل', 'Connected practice')
+          )}{' '}
           <button className="link" onClick={p.withdraw}>
             {t('أوقف مشاركة الصوت', 'Stop sharing audio')}
           </button>

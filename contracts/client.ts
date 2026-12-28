@@ -23,7 +23,9 @@ async function request<T>(path: string, method = 'GET', body?: object): Promise<
     credentials: 'same-origin',
     cache: 'no-store',
     ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(path.endsWith('/tutor') ? 20_000 : 10_000),
+    signal: AbortSignal.timeout(
+      path.endsWith('/tutor') || path.endsWith('/tutor/prepare') ? 20_000 : 10_000,
+    ),
     keepalive: method === 'DELETE',
   })
   if (!response.ok) {
@@ -35,7 +37,7 @@ async function request<T>(path: string, method = 'GET', body?: object): Promise<
 
 type Handlers = {
   ready: () => void
-  event: (event: Observation) => void
+  event: (event: Observation, reportedAtMs?: number) => void
   lost: () => void
   ended?: () => void
 }
@@ -78,7 +80,7 @@ function stream({ id, attemptId }: Session, handlers: Handlers) {
       frame.event.sessionId === id &&
       frame.event.attemptId === attemptId
     ) {
-      handlers.event(frame.event)
+      handlers.event(frame.event, frame.reportedAtMs)
     } else {
       end(true)
     }
@@ -145,5 +147,18 @@ export const api = {
     } satisfies Schemas['Tutor']),
   tutorStatus: ({ id }: Pick<Session, 'id'>) => request<Schemas['TutorStatus']>(pathFor(id) + '/tutor'),
   closeTutor: ({ id }: Pick<Session, 'id'>) => request<void>(pathFor(id) + '/tutor', 'DELETE'),
+  prepareTutor: ({ id, attemptId }: Pick<Session, 'id' | 'attemptId'>, sdp: string) =>
+    request<Schemas['TutorAnswer']>(pathFor(id) + '/tutor/prepare', 'POST', {
+      attemptId,
+      sdp,
+      consent: true,
+    } satisfies Schemas['PrepareTutor']),
+  speakTutor: ({ id, attemptId }: Pick<Session, 'id' | 'attemptId'>, cueSeq: number) =>
+    request<void>(pathFor(id) + '/tutor/speak', 'POST', {
+      attemptId,
+      cueSeq,
+    } satisfies Schemas['SpeakTutor']),
+  closePreparedTutor: ({ id, attemptId }: Pick<Session, 'id' | 'attemptId'>) =>
+    request<void>(pathFor(id) + '/tutor/prepared/' + encodeURIComponent(attemptId), 'DELETE'),
   stream,
 }

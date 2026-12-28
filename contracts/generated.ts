@@ -159,6 +159,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{id}/tutor/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["prepareTutor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{id}/tutor/speak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["speakTutor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{id}/tutor/prepared/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["closePreparedTutor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/guest": {
         parameters: {
             query?: never;
@@ -185,6 +240,8 @@ export interface components {
             localSettings?: true;
             /** @constant */
             arabicCues?: true;
+            /** @constant */
+            fastCues?: true;
             tutor: boolean;
             reasons: string[];
             /** @description Tentative provider categories. Review only. */
@@ -213,6 +270,11 @@ export interface components {
              * @constant
              */
             arabicCues?: true;
+            /**
+             * @description With arabicCues in live mode, opt in to a billable silent WebRTC connection during each attempt
+             * @constant
+             */
+            fastCues?: true;
             /**
              * @description Explicit permission to stream this session to Nabr via the API
              * @constant
@@ -370,6 +432,11 @@ export interface components {
              */
             arabicCues?: true;
             /**
+             * @description With arabicCues in live mode, opt in to a billable silent WebRTC connection during each attempt
+             * @constant
+             */
+            fastCues?: true;
+            /**
              * @description Explicit permission to stream this session to Nabr via the API
              * @constant
              */
@@ -405,6 +472,21 @@ export interface components {
              * @constant
              */
             consent: true;
+        };
+        PrepareTutor: {
+            /** Format: uuid */
+            attemptId: string;
+            sdp: string;
+            /**
+             * @description Permission for an OpenAI voice session for a question or a preauthorized one-way prompt
+             * @constant
+             */
+            consent: true;
+        };
+        SpeakTutor: {
+            /** Format: uuid */
+            attemptId: string;
+            cueSeq: number;
         };
         TutorAnswer: {
             sdp: string;
@@ -484,6 +566,7 @@ export interface components {
                 decision: "track" | "review" | "interrupt" | "defer" | "ignore" | "report";
                 reason: string;
             };
+            reportedAtMs?: number;
         } | {
             /** @constant */
             type: "ended";
@@ -667,7 +750,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted */
+            /** @description No content */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -902,7 +985,105 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted */
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request failed */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    prepareTutor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepareTutor"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TutorAnswer"];
+                };
+            };
+            /** @description Request failed */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    speakTutor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakTutor"];
+            };
+        };
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request failed */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    closePreparedTutor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No content */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -929,7 +1110,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted */
+            /** @description No content */
             204: {
                 headers: {
                     [name: string]: unknown;

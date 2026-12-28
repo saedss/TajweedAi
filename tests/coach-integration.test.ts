@@ -136,15 +136,28 @@ async function fixture(
     enabled?: boolean
     finalSignal?: FinalSignal
     naturalEnd?: boolean
+    holdPrepare?: Promise<void>
     nabr?: NabrScenario[]
   } = {},
 ) {
   const store = new TestStore()
   const order: string[] = []
   const opened: Parameters<Tutor['open']>[] = []
+  const spoken: Parameters<NonNullable<Tutor['speak']>>[] = []
   const active = new Set<string>()
   const sockets = new Set<WebSocket>()
   const tutor: Tutor = {
+    async prepare(session, sdp) {
+      order.push('prepare')
+      active.add(session.id)
+      if (options.holdPrepare) await options.holdPrepare
+      if (sdp === 'unavailable') throw Error('private voice failure')
+      return { sdp: 'prepared-answer' }
+    },
+    speak(...args) {
+      order.push('speak')
+      spoken.push(args)
+    },
     async open(...args) {
       opened.push(args)
       order.push('voice')
@@ -275,9 +288,14 @@ async function fixture(
       assert.equal(cue.event.seq, current.lastSeq + 2)
       return { socket, frames, review: cue.event }
     }
-    return { report, cookie, path, attempt, post, speak, stream, close }
+    const prepare = (extra: object = {}) =>
+      post('tutor/prepare', { ...attempt, sdp: 'offer', consent: true, ...extra })
+    const prompt = (extra: object = {}) => post('tutor/speak', { ...attempt, cueSeq: 2, ...extra })
+    const stop = (id = report.attemptId) =>
+      request(path + '/tutor/prepared/' + id, undefined, cookie, 'DELETE')
+    return { report, cookie, path, attempt, post, speak, stream, close, prepare, prompt, stop }
   }
-  return { request, create, order, opened, active }
+  return { request, create, order, opened, active, spoken }
 }
 
 test('Arabic cues require operator enablement, live mode and per-session opt-in', async (t) => {
@@ -344,9 +362,9 @@ test('the grader releases before Arabic voice, and only the exact server finding
   assert.equal(context.attemptId, report.attemptId)
   assert.equal(sdp, 'offer')
   assert.equal(finding, undefined)
-  assert.equal(cue, arabicCue(report, report.events)?.text)
+  assert.equal(cue, arabicCue(report, report.events)?.phrases.join(' '))
   checkSpokenPrompt(cue)
-  assert.match(cue.replace(/\p{M}/gu, ''), /مد الألف ومد الياء/)
+  assert.equal(cue, 'رَاجِعِ الْمَدَّيْنِ.')
   assert.equal((await a.close()).statusCode, 204)
   assert.equal((await a.speak()).statusCode, 409)
   const finished = reportSchema.parse((await a.post('finish')).json())
@@ -455,8 +473,8 @@ test('a mid-ayah letter mismatch, shaddah, omission and substitution each permit
     assert.equal(context.language, 'ar-EG')
     assert.equal(evidence, undefined)
     checkSpokenPrompt(text)
-    assert.equal(text, cue.text)
-    if (issue === 'letters_mismatch') assert.equal(text, 'رَاجِعْ حُرُوفَ الْكَلِمَةِ وَحَرَكَاتِهَا، ثُمَّ أَعِدْهَا بِتَأَنٍّ.')
+    assert.equal(text, cue.phrases.join(' '))
+    if (issue === 'letters_mismatch') assert.equal(text, 'رَاجِعِ الْحُرُوفَ وَالْحَرَكَاتِ.')
     assert.equal((await a.close()).statusCode, 204)
     if (index === 0) assert.equal((await a.speak({ attemptId, cueSeq: cue.seq })).statusCode, 409)
     if (index + 1 < scenarios.length) {
@@ -488,7 +506,7 @@ test('more specific live evidence before parking supersedes the original offer w
   assert.equal((await a.speak({ cueSeq: initial.seq })).statusCode, 409)
   assert.equal((await a.speak({ cueSeq: updated.seq })).statusCode, 200)
   assert.equal(f.opened.length, 1)
-  assert.equal(f.opened[0][3], updated.text)
+  assert.equal(f.opened[0][3], updated.phrases.join(' '))
   assert.notEqual(updated.text, initial.text)
 })
 
@@ -514,7 +532,7 @@ test('final-only Nabr findings never replace live speech or revive a restarted o
     } else {
       assert.deepEqual(arabicCue(parked, parked.events), initial)
       assert.equal((await a.speak({ cueSeq: initial.seq })).statusCode, 200)
-      assert.equal(f.opened[0][3], initial.text)
+      assert.equal(f.opened[0][3], initial.phrases.join(' '))
     }
   }
 })
@@ -550,6 +568,149 @@ test('Nabr detail survives parking and the server sends only the short targeted 
   assert.doesNotMatch(JSON.stringify(parked), /لايمكن|speech_like|الصِّرَاطَ/)
   assert.equal((await a.speak({ attemptId, cueSeq: cue.seq })).statusCode, 200)
   assert.equal(f.opened.length, 1)
-  assert.equal(f.opened[0][3], 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَضُمَّهَا.')
+  assert.equal(f.opened[0][3], 'اِكْسِرِ الصَّادَ.')
   assert.equal(f.opened[0][2], undefined)
+})
+
+const fast = { ...start, fastCues: true }
+
+test('a prepared tutor needs a second opt-in and a live, listening route in the same guest', async (t) => {
+  const f = await fixture(t)
+  assert.equal((await f.request('/capabilities', undefined, '', 'GET')).json().fastCues, true)
+  for (const patch of [{ mode: 'exam' }, { mode: 'ayah' }, { arabicCues: undefined }])
+    assert.equal((await f.request('/sessions', { ...fast, ...patch })).statusCode, 409)
+  const ordinary = await f.create()
+  await ordinary.stream()
+  assert.equal((await ordinary.prepare()).statusCode, 409)
+  const a = await f.create(fast)
+  assert.equal((await a.prepare()).statusCode, 409)
+  const { frames } = await a.stream()
+  assert.ok(frames[1].type === 'event' && !('reportedAtMs' in frames[1]))
+  assert.ok(frames[2].type === 'event' && (frames[2].reportedAtMs ?? 0) > 0)
+  assert.equal((await a.prepare({ consent: false })).statusCode, 400)
+  assert.equal((await a.prepare({ cueSeq: 2 })).statusCode, 400)
+  const other = await f.request(
+    a.path + '/tutor/prepare',
+    { ...a.attempt, sdp: 'offer', consent: true },
+    ordinary.cookie,
+  )
+  assert.equal(other.statusCode, 404)
+  assert.equal(f.active.size, 0)
+  assert.deepEqual((await a.prepare()).json(), { sdp: 'prepared-answer' })
+  assert.equal((await a.prepare()).statusCode, 409)
+  assert.equal((await a.prompt()).statusCode, 409)
+  assert.equal((await a.speak()).statusCode, 409)
+  assert.equal(f.spoken.length, 0)
+  const report = reportSchema.parse((await a.post('park')).json())
+  assert.ok(!JSON.stringify(report).includes('reportedAtMs'))
+  assert.equal((await a.prompt({ cueText: 'سَلَامٌ' })).statusCode, 400)
+  assert.equal((await a.prompt({ cueSeq: 1 })).statusCode, 409)
+  const simultaneous = await Promise.all([a.prompt(), a.prompt()])
+  assert.deepEqual(simultaneous.map((r) => r.statusCode).sort(), [204, 409])
+  assert.deepEqual(f.spoken, [[report.id, report.attemptId, 'رَاجِعِ الْمَدَّيْنِ.']])
+  assert.deepEqual(f.order.slice(-4), ['prepare', 'drain', 'release', 'speak'])
+  assert.equal((await a.stop()).statusCode, 204)
+  assert.equal((await a.stop()).statusCode, 204)
+  assert.equal((await a.speak()).statusCode, 409)
+  assert.equal(f.active.size, 0)
+})
+
+test('a repeated confirmed contrast adds a second short sentence, with stale prompt/close isolation', async (t) => {
+  const f = await fixture(t, { nabr: Array(2).fill({ issue: 'letters_mismatch', sirat: true }) })
+  const a = await f.create(fast)
+  let session = a.report
+  for (let i = 0; i < 2; i++) {
+    const { attemptId } = session
+    const { review } = await a.stream(session)
+    assert.equal((await a.prepare({ attemptId })).statusCode, 200)
+    if (i) {
+      assert.equal((await a.stop()).statusCode, 204)
+      assert.equal((await a.close()).statusCode, 204)
+      assert.ok(f.active.has(session.id))
+      assert.equal((await a.prompt()).statusCode, 409)
+    }
+    const parked = reportSchema.parse((await a.post('park', { attemptId })).json())
+    const phrases = arabicCue({ ...parked, from: parked.attempts.at(-1)!.from }, parked.events)!.phrases
+    assert.equal(phrases.length, i + 1)
+    assert.equal(phrases[0], 'اِكْسِرِ الصَّادَ.')
+    assert.equal((await a.prompt({ attemptId, cueSeq: review.seq })).statusCode, 204)
+    assert.deepEqual(f.spoken.at(-1), [session.id, attemptId, phrases.join(' ')])
+    if (!i) session = reportSchema.parse((await a.post('retry', { attemptId, ayah: 6 })).json())
+    else await a.post('finish', { attemptId })
+    assert.equal(f.active.size, 0)
+  }
+})
+
+test('unconfirmed, disputed and withdrawn findings cannot use the prepared voice', async (t) => {
+  for (const finalSignal of [
+    'provider-failure',
+    'dismiss',
+    'restart',
+    'unassessed',
+    undefined,
+  ] as const) {
+    const f = await fixture(t, { finalSignal })
+    const a = await f.create(fast)
+    await a.stream()
+    assert.equal((await a.prepare()).statusCode, 200)
+    await a.post('park')
+    if (!finalSignal) await a.post('dispute', { action: 'flag', seq: 2 })
+    assert.equal((await a.prompt()).statusCode, 409)
+    assert.equal(f.spoken.length, 0)
+    await a.post('finish')
+    assert.equal(f.active.size, 0)
+  }
+})
+
+test('negotiation failure, cancellation and a dropped grader cannot cause another paid call', async (t) => {
+  const f = await fixture(t)
+  for (const condition of ['close', 'failure', 'drop']) {
+    const a = await f.create(fast)
+    const { socket } = await a.stream()
+    if (condition === 'close') await a.stop()
+    if (condition === 'failure') {
+      const failure = await a.prepare({ sdp: 'unavailable' })
+      assert.equal(failure.statusCode, 503)
+      assert.doesNotMatch(failure.body, /private voice failure/)
+    }
+    if (condition === 'drop') {
+      assert.equal((await a.prepare()).statusCode, 200)
+      socket.terminate()
+      await t.waitFor(() => assert.equal(f.active.size, 0))
+    }
+    assert.equal((await a.prepare()).statusCode, 409)
+    await a.post('park')
+    assert.equal((await a.prompt()).statusCode, 409)
+    assert.equal((await a.speak()).statusCode, 409)
+    assert.equal(f.active.size, 0)
+  }
+  assert.equal(f.opened.length, 0)
+  assert.equal(f.spoken.length, 0)
+})
+
+test('slow preparation never blocks finish or logout and a late SDP answer is discarded', async (t) => {
+  for (const action of ['finish', 'logout']) {
+    let release!: () => void
+    const holdPrepare = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const f = await fixture(t, { holdPrepare })
+    const a = await f.create(fast)
+    await a.stream()
+    const pending = Promise.resolve(a.prepare())
+    try {
+      await t.waitFor(() => assert.equal(f.active.size, 1))
+      const response =
+        action === 'finish' ? a.post('finish') : f.request('/guest', undefined, a.cookie, 'DELETE')
+      await Promise.race([
+        Promise.resolve(response),
+        new Promise((_, reject) => setTimeout(() => reject(Error('blocked')), 1500).unref()),
+      ])
+      assert.equal(f.active.size, 0)
+    } finally {
+      release()
+    }
+    assert.equal((await pending).statusCode, 503)
+    assert.equal(f.spoken.length, 0)
+  }
 })

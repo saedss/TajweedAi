@@ -15,6 +15,12 @@ export const startSchema = z.strictObject({
     .literal(true)
     .optional()
     .describe('Opt in to experimental immediate formal Arabic voice prompts during this live session'),
+  fastCues: z
+    .literal(true)
+    .optional()
+    .describe(
+      'With arabicCues in live mode, opt in to a billable silent WebRTC connection during each attempt',
+    ),
   consent: z.literal(true).describe('Explicit permission to stream this session to Nabr via the API'),
 })
 const target = z.strictObject({ attemptId })
@@ -39,6 +45,8 @@ export const tutorSchema = target.extend({
     .literal(true)
     .describe('Permission for an OpenAI voice session for a question or a preauthorized one-way prompt'),
 })
+export const prepareTutorSchema = tutorSchema.omit({ cueSeq: true })
+export const speakTutorSchema = target.extend({ cueSeq: z.int().positive() })
 export const attemptSchema = z.strictObject({
   id: attemptId,
   previousId: attemptId.nullable(),
@@ -66,6 +74,7 @@ export const capabilitiesSchema = z.strictObject({
   connected: z.boolean(),
   localSettings: z.literal(true).optional(),
   arabicCues: z.literal(true).optional(),
+  fastCues: z.literal(true).optional(),
   tutor: z.boolean(),
   reasons: z.array(z.string()),
   rules: z.array(z.string()).describe('Tentative provider categories. Review only.'),
@@ -93,7 +102,11 @@ export const controlSchema = z.union([
 ])
 export const serverFrameSchema = z.union([
   z.strictObject({ type: z.literal('ready'), attemptId }),
-  z.strictObject({ type: z.literal('event'), event: assessmentEventSchema }),
+  z.strictObject({
+    type: z.literal('event'),
+    event: assessmentEventSchema,
+    reportedAtMs: z.int().nonnegative().optional(),
+  }),
   z.strictObject({ type: z.literal('ended'), attemptId }),
   z.strictObject({ type: z.literal('lost'), reason: z.string() }),
 ])

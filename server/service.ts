@@ -57,9 +57,17 @@ function newAttempt(from: number, previousId: string | null): Report['attempts']
   }
 }
 
+function tutorContext(report: Report) {
+  const { id, attemptId, mode, language, surah, to } = report
+  return { id, attemptId, mode, language, surah, from: report.attempts.at(-1)!.from, to }
+}
+
 export class Service {
-  private readonly routes = new Map<string, { owner: string; route: Route }>()
-  private readonly tutors = new Map<string, { owner: string; expire: NodeJS.Timeout }>()
+  private readonly routes = new Map<string, { owner: string; route: Route; preparationUsed?: boolean }>()
+  private readonly tutors = new Map<
+    string,
+    { owner: string; expire: NodeJS.Timeout; preparedAttempt?: string }
+  >()
   private readonly locks = new Map<string, Promise<void>>()
   private readonly sweep?: NodeJS.Timeout
 
@@ -112,7 +120,10 @@ export class Service {
       connected,
       ...(this.deps.localSettings ? { localSettings: true as const } : {}),
       ...(connected && this.deps.experimentalCues && this.deps.tutor
-        ? { arabicCues: true as const }
+        ? {
+            arabicCues: true as const,
+            ...(this.deps.tutor.prepare && this.deps.tutor.speak ? { fastCues: true as const } : {}),
+          }
         : {}),
       tutor: Boolean(this.deps.tutor),
       reasons,
@@ -133,6 +144,8 @@ export class Service {
     const capabilities = await this.capabilities()
     if (!capabilities.connected) throw new Problem(503, 'unavailable')
     if (input.arabicCues && (!capabilities.arabicCues || input.mode !== 'live'))
+      throw new Problem(409, 'cues-unavailable')
+    if (input.fastCues && (!capabilities.fastCues || !input.arabicCues))
       throw new Problem(409, 'cues-unavailable')
     let guest = await this.guest(token)
     let cookie: string | undefined
@@ -195,6 +208,12 @@ export class Service {
     this.tutors.delete(id)
     this.deps.tutor?.close(id)
   }
+  private trackTutor(owner: string, id: string, deadline: number, preparedAttempt?: string) {
+    const expire = setTimeout(() => this.stopTutor(id), Math.max(0, deadline - Date.now())).unref()
+    const entry = { owner, expire, preparedAttempt }
+    this.tutors.set(id, entry)
+    return entry
+  }
   async join(owner: string, expires: number, id: string, attemptId: string, socket: WebSocket) {
     await this.serial(owner, async () => {
       const report = await this.load(owner, id)
@@ -218,6 +237,8 @@ export class Service {
         void this.serial(owner, async () => {
           if (this.routes.get(id)?.route !== route) return
           this.routes.delete(id)
+          if (attempt.status !== 'ended' && this.tutors.get(id)?.preparedAttempt === attemptId)
+            this.stopTutor(id)
           await this.store.update(owner, report)
         }).catch(() => console.error('Interrupted session could not be saved.'))
       })
@@ -235,7 +256,7 @@ export class Service {
   }
 
   // Stop the grader, incorporate any matching final results and keep the practice
-  // session open. A new microphone gesture must create a fresh attempt.
+  // session open. All further grading requires a fresh attempt.
   async park(owner: string, id: string, attemptId: string) {
     return this.serial(owner, async () => {
       const report = await this.load(owner, id)
@@ -248,7 +269,10 @@ export class Service {
         this.routes.delete(id)
         await this.store.update(owner, report)
       }
-      if (report.attempts.at(-1)?.status !== 'ended') throw new Problem(409, 'route-unavailable')
+      if (report.attempts.at(-1)?.status !== 'ended') {
+        if (this.tutors.get(id)?.preparedAttempt === attemptId) this.stopTutor(id)
+        throw new Problem(409, 'route-unavailable')
+      }
       return report
     })
   }
@@ -289,6 +313,11 @@ export class Service {
       )
       if (!target) throw new Problem(404, 'not-found')
       report.disputes = [...report.disputes.filter((d) => d.seq !== input.seq), input]
+      if (
+        this.tutors.get(id)?.preparedAttempt === report.attemptId &&
+        report.attempts.at(-1)?.cueSeq === input.seq
+      )
+        this.stopTutor(id)
       await this.store.update(owner, report)
       return visible(report)
     })
@@ -314,6 +343,102 @@ export class Service {
     })
   }
 
+  // One billable silent connection can accompany this specific grading route.
+  // Reserve under the owner lock, then release it before awaiting the network.
+  async prepareTutor(owner: string, expires: number, id: string, attemptId: string, sdp: string) {
+    const { entry, answer, deadline } = await this.serial(owner, async () => {
+      const report = await this.load(owner, id)
+      this.check(report, attemptId)
+      const live = this.routes.get(id)
+      const tutor = this.deps.tutor
+      if (
+        !this.deps.experimentalCues ||
+        !report.fastCues ||
+        !report.arabicCues ||
+        report.mode !== 'live' ||
+        !tutor?.prepare ||
+        !tutor.speak ||
+        !live ||
+        live.owner !== owner ||
+        live.preparationUsed ||
+        !live.route.listening ||
+        report.attempts.at(-1)?.status !== 'streaming' ||
+        tutor.active(id)
+      )
+        throw new Problem(409, 'cue-unavailable')
+      const deadline = Math.min(expires, Date.parse(report.startedAt) + maxSessionMs)
+      if (deadline <= Date.now()) throw new Problem(410, 'session-expired')
+      live.preparationUsed = true
+      const entry = this.trackTutor(owner, id, deadline, attemptId)
+      return { entry, answer: tutor.prepare(tutorContext(report), sdp), deadline }
+    })
+    try {
+      const result = await answer
+      if (this.tutors.get(id) !== entry || Date.now() >= deadline) throw new Error()
+      return result
+    } catch {
+      if (this.tutors.get(id) === entry) this.stopTutor(id)
+      throw new Problem(503, 'tutor-unavailable')
+    }
+  }
+
+  async closePreparedTutor(owner: string, id: string, attemptId: string) {
+    return this.serial(owner, async () => {
+      const report = await this.load(owner, id)
+      if (report.attemptId !== attemptId) return
+      // A close can race the initial SDP POST. Do not allow it to reopen.
+      const live = this.routes.get(id)
+      if (live?.owner === owner) live.preparationUsed = true
+      if (this.tutors.get(id)?.preparedAttempt === attemptId) this.stopTutor(id)
+    })
+  }
+
+  private async reserveCue(owner: string, report: Report, cueSeq: number) {
+    const attempt = report.attempts.at(-1)!
+    if (
+      !this.deps.experimentalCues ||
+      !report.arabicCues ||
+      report.mode !== 'live' ||
+      attempt.status !== 'ended' ||
+      attempt.cueSeq !== undefined ||
+      report.disputes.some((d) => d.seq === cueSeq)
+    )
+      throw new Problem(409, 'cue-unavailable')
+    const cue = arabicCue({ ...report, from: attempt.from }, report.events)
+    if (!cue || cue.seq !== cueSeq) throw new Problem(409, 'stale-cue')
+    // Persist one reservation before the authenticated voice instruction.
+    attempt.cueSeq = cueSeq
+    await this.store.update(owner, report)
+    return cue.phrases.join(' ')
+  }
+
+  async speakTutor(owner: string, id: string, attemptId: string, cueSeq: number) {
+    return this.serial(owner, async () => {
+      const report = await this.load(owner, id)
+      this.check(report, attemptId)
+      const tutor = this.deps.tutor
+      const entry = this.tutors.get(id)
+      if (
+        !report.fastCues ||
+        this.routes.has(id) ||
+        entry?.preparedAttempt !== attemptId ||
+        entry.owner !== owner ||
+        !tutor?.speak ||
+        !tutor.active(id)
+      )
+        throw new Problem(409, 'cue-unavailable')
+      const text = await this.reserveCue(owner, report, cueSeq)
+      if (this.tutors.get(id) !== entry || tutor !== this.deps.tutor)
+        throw new Problem(409, 'tutor-unavailable')
+      try {
+        tutor.speak(id, attemptId, text)
+      } catch {
+        this.stopTutor(id)
+        throw new Problem(503, 'tutor-unavailable')
+      }
+    })
+  }
+
   async startTutor(
     owner: string,
     expires: number,
@@ -330,34 +455,12 @@ export class Service {
       if (report.mode === 'exam' || this.ownerBusy(owner)) {
         throw new Problem(409, 'route-unavailable')
       }
-      const attempt = report.attempts.at(-1)!
-      const context = {
-        id,
-        attemptId,
-        mode: report.mode,
-        language: report.language,
-        surah: report.surah,
-        from: attempt.from,
-        to: report.to,
-      }
+      const context = tutorContext(report)
       let cueText: string | undefined
       if (cueSeq !== undefined) {
-        if (
-          !this.deps.experimentalCues ||
-          !report.arabicCues ||
-          report.mode !== 'live' ||
-          attempt.status !== 'ended' ||
-          attempt.cueSeq !== undefined ||
-          report.disputes.some((d) => d.seq === cueSeq)
-        )
-          throw new Problem(409, 'cue-unavailable')
-        const cue = arabicCue(context, report.events)
-        if (!cue || cue.seq !== cueSeq) throw new Problem(409, 'stale-cue')
-        // Reserve once under the guest lock before incurring a provider charge.
-        attempt.cueSeq = cueSeq
-        await this.store.update(owner, report)
+        if (report.fastCues) throw new Problem(409, 'cue-unavailable')
+        cueText = await this.reserveCue(owner, report, cueSeq)
         if (tutor !== this.deps.tutor) throw new Problem(409, 'tutor-unavailable')
-        cueText = cue.text
       }
       const finding = report.events.findLast(
         (e) =>
@@ -368,8 +471,7 @@ export class Service {
       )
       this.stopTutor(id)
       const deadline = Math.min(expires, Date.parse(report.startedAt) + maxSessionMs)
-      const expire = setTimeout(() => this.stopTutor(id), Math.max(0, deadline - Date.now())).unref()
-      this.tutors.set(id, { owner, expire })
+      this.trackTutor(owner, id, deadline)
       try {
         const answer = await tutor.open(context, sdp, cueText ? undefined : finding, cueText)
         if (!this.tutors.has(id) || Date.now() >= deadline) throw new Problem(410, 'session-expired')
@@ -386,7 +488,7 @@ export class Service {
   }
   async closeTutor(owner: string, id: string) {
     await this.load(owner, id)
-    this.stopTutor(id)
+    if (!this.tutors.get(id)?.preparedAttempt) this.stopTutor(id)
   }
   async shutdown() {
     clearInterval(this.sweep)

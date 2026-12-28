@@ -195,7 +195,10 @@ for (const kind of ['letter', 'tajweed', 'sirat'] as const)
         })
         ws.send(JSON.stringify({ type: 'ready', attemptId: attempt.id }))
       })
-      await page.addInitScript(installVoicePeer, caption)
+      await page.addInitScript(
+        installVoicePeer,
+        specific ? 'اِكْسِرِ الصَّادَ.' : kind === 'letter' ? 'رَاجِعِ الْحُرُوفَ وَالْحَرَكَاتِ.' : 'رَقِّقِ الْحَرْفَ.',
+      )
       await page.addInitScript(() => {
         window.fakeInput = { tracks: [], taps: 0, tappedWithLiveMic: false }
         const start = OscillatorNode.prototype.start
@@ -275,7 +278,7 @@ for (const kind of ['letter', 'tajweed', 'sirat'] as const)
       }
       expect(calls).toBe(1)
       expect(parked).toBe(1)
-      expect(closed).toBe(1)
+      await expect.poll(() => closed).toBe(1)
       expect(await tracks()).toEqual(['ended'])
       expect(await page.evaluate(() => window.cueTest.sentAudio)).toBe(false)
       const firstFrames = frames

@@ -1,4 +1,6 @@
 import { api } from '../../contracts/client.ts'
+import { CueAudio } from './cue-audio.ts'
+export { matchesCue } from './cue-audio.ts'
 
 export type TutorStatus = 'connecting' | 'listening' | 'speaking' | 'closed' | 'error'
 export interface TutorOptions {
@@ -7,152 +9,37 @@ export interface TutorOptions {
   /** Only the sequence travels to our server. Local text gates playback. */
   cueSeq?: number
   cueText?: string
+  cuePhrases?: string[]
+  /** A separate opt-in keeps one silent, billable WebRTC session ready for this attempt. */
+  prepared?: boolean
+  onReady?: () => void
+  onFirstAudio?: () => void
   /** Prepare the local offer while Nabr finishes. Never send it before approval. */
   cueConfirmed?: Promise<boolean>
   /** Check the active attempt, non-exam mode and stopped grading route. */
   active: () => boolean
-  onStatus: (status: TutorStatus) => void
+  onStatus: (status: TutorStatus, outputDelayMs?: number) => void
   onAction: (action: 'retry' | 'reference') => void
 }
 export interface Tutor {
   close(): void
-}
-
-// Permit ordinary Arabic spelling, punctuation and number rendering differences.
-// Reject missing or extra words. A transcript is only a check on coach output.
-const digits = ['صفر', 'واحد', 'اثنان', 'ثلاثه', 'اربعه', 'خمسه', 'سته', 'سبعه', 'ثمانيه', 'تسعه']
-function normalized(text: string) {
-  return text
-    .normalize('NFKD')
-    .replace(/[\p{M}\p{Cf}ـ]/gu, '')
-    .replace(/ٱ/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .replace(/[٠-٩۰-۹]/g, (n) => String(n.charCodeAt(0) & 15))
-    .replace(/[\s\p{P}]+/gu, ' ')
-    .split(' ')
-    .map((word) => {
-      if (/^\d$/.test(word)) word = digits[+word]
-      return word
-        .replace(/^(ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)ه?$/, '$1')
-        .replace(/^(اثنين|اثنان|اثنتين|اثنتان)$/, 'اثنان')
-    })
-    .join('')
-}
-export function matchesCue(text: string, expected: string) {
-  const match = normalized(expected)
-  return !!match && text.length <= 1024 && normalized(text) === match
-}
-
-// No model audio reaches the speaker until one bounded utterance has ended
-// and its transcript matches the approved local copy. GPT-Live has no output
-// "done" event. Measure silence on the remote stream, then play our own clip.
-class CueAudio {
-  private ctx = new AudioContext({ latencyHint: 'interactive' })
-  private timer?: ReturnType<typeof setInterval>
-  private recorder?: MediaRecorder
-  private player?: AudioBufferSourceNode
-  private transcript = ''
-  private closed = false
-  private ready = false
-  private expected: string
-  private play: () => void
-  private finish: (error?: boolean) => void
-  constructor(expected: string, play: () => void, finish: (error?: boolean) => void) {
-    this.expected = expected
-    this.play = play
-    this.finish = finish
-  }
-  async silence() {
-    const ctx = this.ctx
-    // The Live opening-message protocol requires continuous input. Generate
-    // digital silence on its own graph. Never attach a learner or grader track.
-    await ctx.resume()
-    const silent = ctx.createConstantSource()
-    silent.offset.value = 0
-    const output = ctx.createMediaStreamDestination()
-    silent.connect(output)
-    silent.start()
-    return output.stream
-  }
-  start() {
-    this.ready = true
-  }
-  append(delta: string) {
-    if (typeof delta !== 'string' || this.transcript.length + delta.length > 1024)
-      return this.finish(true)
-    this.transcript += delta
-  }
-  capture(track: MediaStreamTrack) {
-    if (this.closed || this.recorder) return this.finish(true)
-    const stream = new MediaStream([track])
-    const source = this.ctx.createMediaStreamSource(stream)
-    const analyser = this.ctx.createAnalyser()
-    analyser.fftSize = 2048
-    const mute = this.ctx.createGain()
-    mute.gain.value = 0
-    source.connect(analyser).connect(mute).connect(this.ctx.destination)
-    const samples = new Float32Array(analyser.fftSize)
-    const recorder = (this.recorder = new MediaRecorder(stream))
-    const parts: Blob[] = []
-    recorder.ondataavailable = (e) => {
-      if (!this.closed && e.data.size) parts.push(e.data)
-    }
-    recorder.onerror = () => this.finish(true)
-    recorder.onstop = () => {
-      if (this.closed) return
-      if (!this.ready || !parts.length || !matchesCue(this.transcript, this.expected))
-        return this.finish(true)
-      void this.playClip(new Blob(parts)).catch(() => this.finish(true))
-    }
-    recorder.start()
-    let lastSound = 0
-    this.timer = setInterval(() => {
-      analyser.getFloatTimeDomainData(samples)
-      const now = performance.now()
-      if (samples.some((value) => Math.abs(value) > 0.006)) lastSound = now
-      if (!this.ready || !lastSound || now - lastSound < 240) return
-      // Allow a longer pause mid-sentence or a late transcript fragment.
-      if (now - lastSound < 1800 && !matchesCue(this.transcript, this.expected)) return
-      clearInterval(this.timer)
-      if (recorder.state === 'recording') recorder.stop()
-    }, 32)
-  }
-  private async playClip(clip: Blob) {
-    const pcm = await this.ctx.decodeAudioData(await clip.arrayBuffer())
-    if (this.closed) return
-    if (!matchesCue(this.transcript, this.expected) || pcm.duration > 22) return this.finish(true)
-    const samples = pcm.getChannelData(0)
-    const audible = (n: number) => Math.abs(n) > 0.006
-    const first = samples.findIndex(audible),
-      last = samples.findLastIndex(audible)
-    if (first < 0 || last - first < pcm.sampleRate * 0.12) return this.finish(true)
-    const offset = Math.max(0, first / pcm.sampleRate - 0.1)
-    const duration = last / pcm.sampleRate - offset + 0.17
-    this.play()
-    if (this.closed) return
-    const source = (this.player = this.ctx.createBufferSource())
-    source.buffer = pcm
-    source.connect(this.ctx.destination)
-    source.onended = () => {
-      if (!this.closed) this.finish()
-    }
-    source.start(0, offset, duration)
-  }
-  close() {
-    this.closed = true
-    clearInterval(this.timer)
-    if (this.recorder?.state === 'recording') this.recorder.stop()
-    this.player?.disconnect()
-    void this.ctx.close().catch(() => {})
-  }
+  speak(seq: number, phrases: string[]): void
 }
 
 // The two routes share only signaling and teardown. A cue uses synthetic
 // silence. Voluntary questions require a separate microphone consent gesture.
 export function startTutor(options: TutorOptions): Tutor {
   const session = { id: options.sessionId, attemptId: options.attemptId }
-  const oneShot = options.cueSeq !== undefined
+  const oneShot = options.cueSeq !== undefined || !!options.prepared
+  let pending: { seq: number; phrases: string[] } | undefined
+  let requested = false
+  let authorized = false
+  const script = options.cuePhrases ?? [options.cueText ?? '']
+  const valid = (parts: string[]) =>
+    parts.length > 0 &&
+    parts.length <= 2 &&
+    parts.every((p) => !!p.trim()) &&
+    parts.join(' ').length <= 300
   let cue: CueAudio | undefined
   let closed = false
   let released = false
@@ -189,7 +76,10 @@ export function startTutor(options: TutorOptions): Tutor {
     audio.srcObject = null
     remote?.stop()
     media?.getTracks().forEach((t) => t.stop())
-    if (posted) void api.closeTutor(session).catch(() => {})
+    if (posted) {
+      const closing = options.prepared ? api.closePreparedTutor(session) : api.closeTutor(session)
+      void closing.catch(() => {})
+    }
     if (!final && ready && channel?.readyState === 'open') {
       // The server sideband owns session.close. Keep the data channel alive
       // for its terminal event with the original media already detached.
@@ -232,23 +122,49 @@ export function startTutor(options: TutorOptions): Tutor {
       void audio.play().catch(failed)
     }
   }
+  function requestSpeech() {
+    if (!ready || !pending || !cue || requested || !current()) return
+    requested = true
+    clearTimeout(watchdog)
+    watchdog = setTimeout(failed, 18000)
+    const { seq, phrases } = pending
+    pending = undefined
+    cue.start(phrases)
+    options.onStatus('connecting')
+    // The sideband accepts only the server's own short script. A late
+    // acknowledgement can never authorize speech on a subsequent attempt.
+    void api
+      .speakTutor(session, seq)
+      .then(() => {
+        if (current()) authorized = true
+      })
+      .catch(failed)
+  }
+  function speak(seq: number, phrases: string[]) {
+    if (!options.prepared || !current() || pending || requested || !valid(phrases)) return failed()
+    pending = { seq, phrases }
+    requestSpeech()
+  }
   async function connect() {
     if (!current()) return close()
-    if (!options.cueConfirmed) options.onStatus('connecting')
+    if (!options.cueConfirmed && !options.prepared) options.onStatus('connecting')
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', leave)
     window.addEventListener('offline', failed)
     if (oneShot) {
-      if (!options.cueText?.trim() || options.cueText.length > 300) return close(true)
+      if (!options.prepared && !valid(script)) return close(true)
       cue = new CueAudio(
-        options.cueText,
-        () => {
+        (delayMs) => {
           if (!current()) return close()
-          release()
+          if (!authorized) return failed()
+          clearTimeout(watchdog)
           watchdog = setTimeout(failed, 23000)
-          options.onStatus('speaking')
+          options.onStatus('speaking', delayMs)
         },
         close,
+        () => {
+          if (current()) options.onFirstAudio?.()
+        },
       )
     }
     const stream = cue
@@ -323,8 +239,14 @@ export function startTutor(options: TutorOptions): Tutor {
           ready = true
           clearTimeout(watchdog)
           if (cue) {
-            cue.start()
-            watchdog = setTimeout(failed, 18000)
+            if (options.prepared) {
+              watchdog = setTimeout(failed, 60000)
+              options.onReady?.()
+              requestSpeech()
+            } else {
+              authorized = true
+              watchdog = setTimeout(failed, 18000)
+            }
             return
           }
           stream.getAudioTracks().forEach((t) => {
@@ -358,10 +280,15 @@ export function startTutor(options: TutorOptions): Tutor {
     const offer = pc.localDescription?.sdp
     if (!offer) return close(true)
     posted = true
-    const { sdp } = await api.tutor(session, offer, options.cueSeq)
+    const { sdp } = options.prepared
+      ? await api.prepareTutor(session, offer)
+      : await api.tutor(session, offer, options.cueSeq)
     if (!current()) return close()
+    // A cold opening message can reach the audio track before the first
+    // data channel event. It still cannot play until session.started.
+    if (cue && !options.prepared) cue.start(script)
     await pc.setRemoteDescription({ type: 'answer', sdp })
   }
   void connect().catch(failed)
-  return { close: leave }
+  return { close: leave, speak }
 }
