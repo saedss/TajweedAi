@@ -12,6 +12,7 @@ const types = {
   Observation: assessmentEventSchema,
   Start: schema.startSchema,
   Retry: schema.retrySchema,
+  Park: schema.parkSchema,
   Finish: schema.finishSchema,
   Dispute: schema.disputeSchema,
   Tutor: schema.tutorSchema,
@@ -91,6 +92,7 @@ const spec = {
       delete: operation('remove'),
     },
     '/sessions/{id}/retry': { parameters: id, post: operation('retry', 'Session', 'Retry') },
+    '/sessions/{id}/park': { parameters: id, post: operation('park', 'Session', 'Park') },
     '/sessions/{id}/finish': { parameters: id, post: operation('finish', 'Session', 'Finish') },
     '/sessions/{id}/dispute': { parameters: id, post: operation('dispute', 'Session', 'Dispute') },
     '/sessions/{id}/tutor': {

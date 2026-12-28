@@ -128,16 +128,19 @@ export const api = {
   report: (id: string) => request<Session>(pathFor(id)),
   retry: ({ id, attemptId }: Session, ayah: number) =>
     request<Session>(pathFor(id) + '/retry', 'POST', { attemptId, ayah } satisfies Schemas['Retry']),
+  park: ({ id, attemptId }: Session) =>
+    request<Session>(pathFor(id) + '/park', 'POST', { attemptId } satisfies Schemas['Park']),
   finish: ({ id, attemptId }: Session, peeks = 0) =>
     request<Session>(pathFor(id) + '/finish', 'POST', { attemptId, peeks } satisfies Schemas['Finish']),
   dispute: ({ id }: Session, seq: number, action: 'dismiss' | 'flag') =>
     request<Session>(pathFor(id) + '/dispute', 'POST', { seq, action } satisfies Schemas['Dispute']),
   delete: (id: string) => request<void>(pathFor(id), 'DELETE'),
   logout: () => request<void>('/guest', 'DELETE'),
-  tutor: ({ id, attemptId }: Pick<Session, 'id' | 'attemptId'>, sdp: string) =>
+  tutor: ({ id, attemptId }: Pick<Session, 'id' | 'attemptId'>, sdp: string, cueSeq?: number) =>
     request<Schemas['TutorAnswer']>(pathFor(id) + '/tutor', 'POST', {
       attemptId,
       sdp,
+      cueSeq,
       consent: true,
     } satisfies Schemas['Tutor']),
   tutorStatus: ({ id }: Pick<Session, 'id'>) => request<Schemas['TutorStatus']>(pathFor(id) + '/tutor'),

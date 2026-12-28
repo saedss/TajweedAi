@@ -1396,3 +1396,45 @@ main:has(.transport) .current .rosette:after {
     min-height: 44px;
   }
 }
+
+.key-form {
+  display: grid;
+  gap: 15px;
+}
+.key-form label > span[dir] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.key-form input[type='password'] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ui);
+  font: inherit;
+  border-radius: 10px;
+  padding: 9px 13px;
+  margin-top: 5px;
+}
+.key-form .setting,
+.cue-consent {
+  gap: 14px;
+}
+.key-form input[type='checkbox'],
+.cue-consent input {
+  flex-shrink: 0;
+}
+.voice-feedback {
+  border-inline-start: 3px solid var(--jade);
+  text-align: start;
+  background: var(--soft);
+  padding: 13px 18px;
+  line-height: 1.85;
+}
+.voice-feedback p {
+  margin-block: 6px;
+  font-size: 17px;
+}

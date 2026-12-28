@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import type { WebSocket } from 'ws'
+import { arabicCue } from '../shared/arabic-cue.ts'
 import { surahs } from '../shared/content.ts'
 import type { Report } from './schema.ts'
 import type { Store } from './store.ts'
@@ -18,6 +19,8 @@ export class Problem extends Error {
 export const guestTTL = 24 * 60 * 60 * 1000
 export const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 export interface Dependencies {
+  localSettings?: boolean
+  experimentalCues?: boolean
   store?: Store
   assessment?: AssessmentFactory
   privacyConfirmed?: boolean
@@ -91,6 +94,14 @@ export class Service {
     if (!this.deps.store) throw new Problem(503, 'storage-unavailable')
     return this.deps.store
   }
+  replaceProviders(next: Pick<Dependencies, 'assessment' | 'tutor' | 'privacyConfirmed'>) {
+    // Stop any other tab's use of an old key on rotation or removal.
+    for (const entry of this.routes.values()) entry.route.stop('configuration')
+    for (const id of this.tutors.keys()) this.stopTutor(id)
+    this.deps.assessment = next.assessment
+    this.deps.privacyConfirmed = next.privacyConfirmed
+    this.deps.tutor = next.tutor
+  }
   async capabilities() {
     const reasons: string[] = []
     if (!this.deps.assessment) reasons.push('assessment-unconfigured')
@@ -99,6 +110,10 @@ export class Service {
     const connected = reasons.length === 0
     return {
       connected,
+      ...(this.deps.localSettings ? { localSettings: true as const } : {}),
+      ...(connected && this.deps.experimentalCues && this.deps.tutor
+        ? { arabicCues: true as const }
+        : {}),
       tutor: Boolean(this.deps.tutor),
       reasons,
       rules: connected ? categories : [],
@@ -115,7 +130,10 @@ export class Service {
     const passage = surahs.find((s) => s.id === input.surah)
     if (!passage || input.from > input.to || input.to > passage.ayahs.length)
       throw new Problem(400, 'range')
-    if (!(await this.capabilities()).connected) throw new Problem(503, 'unavailable')
+    const capabilities = await this.capabilities()
+    if (!capabilities.connected) throw new Problem(503, 'unavailable')
+    if (input.arabicCues && (!capabilities.arabicCues || input.mode !== 'live'))
+      throw new Problem(409, 'cues-unavailable')
     let guest = await this.guest(token)
     let cookie: string | undefined
     if (!guest) {
@@ -216,6 +234,24 @@ export class Service {
     })
   }
 
+  // Stop the grader, incorporate any matching final results and keep the practice
+  // session open. A new microphone gesture must create a fresh attempt.
+  async park(owner: string, id: string, attemptId: string) {
+    return this.serial(owner, async () => {
+      const report = await this.load(owner, id)
+      this.check(report, attemptId)
+      if (!this.deps.experimentalCues || report.mode !== 'live' || !report.arabicCues)
+        throw new Problem(409, 'cues-unavailable')
+      const route = this.routes.get(id)?.route
+      if (route) {
+        await route.finish()
+        this.routes.delete(id)
+        await this.store.update(owner, report)
+      }
+      if (report.attempts.at(-1)?.status !== 'ended') throw new Problem(409, 'route-unavailable')
+      return report
+    })
+  }
   async transition(owner: string, id: string, attemptId: string, retryFrom?: number, peeks = 0) {
     return this.serial(owner, async () => {
       const report = await this.load(owner, id)
@@ -278,7 +314,14 @@ export class Service {
     })
   }
 
-  async startTutor(owner: string, expires: number, id: string, attemptId: string, sdp: string) {
+  async startTutor(
+    owner: string,
+    expires: number,
+    id: string,
+    attemptId: string,
+    sdp: string,
+    cueSeq?: number,
+  ) {
     return this.serial(owner, async () => {
       const report = await this.load(owner, id)
       this.check(report, attemptId)
@@ -286,6 +329,35 @@ export class Service {
       if (!tutor) throw new Problem(503, 'tutor-unavailable')
       if (report.mode === 'exam' || this.ownerBusy(owner)) {
         throw new Problem(409, 'route-unavailable')
+      }
+      const attempt = report.attempts.at(-1)!
+      const context = {
+        id,
+        attemptId,
+        mode: report.mode,
+        language: report.language,
+        surah: report.surah,
+        from: attempt.from,
+        to: report.to,
+      }
+      let cueText: string | undefined
+      if (cueSeq !== undefined) {
+        if (
+          !this.deps.experimentalCues ||
+          !report.arabicCues ||
+          report.mode !== 'live' ||
+          attempt.status !== 'ended' ||
+          attempt.cueSeq !== undefined ||
+          report.disputes.some((d) => d.seq === cueSeq)
+        )
+          throw new Problem(409, 'cue-unavailable')
+        const cue = arabicCue(context, report.events)
+        if (!cue || cue.seq !== cueSeq) throw new Problem(409, 'stale-cue')
+        // Reserve once under the guest lock before incurring a provider charge.
+        attempt.cueSeq = cueSeq
+        await this.store.update(owner, report)
+        if (tutor !== this.deps.tutor) throw new Problem(409, 'tutor-unavailable')
+        cueText = cue.text
       }
       const finding = report.events.findLast(
         (e) =>
@@ -299,9 +371,7 @@ export class Service {
       const expire = setTimeout(() => this.stopTutor(id), Math.max(0, deadline - Date.now())).unref()
       this.tutors.set(id, { owner, expire })
       try {
-        const { mode, language, surah, to } = report
-        const from = report.attempts.at(-1)!.from
-        const answer = await tutor.open({ id, attemptId, mode, language, surah, from, to }, sdp, finding)
+        const answer = await tutor.open(context, sdp, cueText ? undefined : finding, cueText)
         if (!this.tutors.has(id) || Date.now() >= deadline) throw new Problem(410, 'session-expired')
         return answer
       } catch {

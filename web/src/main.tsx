@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   AudioLines,
+  KeyRound,
   History,
   Bookmark,
   BookOpen,
@@ -54,9 +55,11 @@ import { usePractice } from './practice.ts'
 import { Example, LessonPanel } from './Teaching.tsx'
 
 import { Findings, Library, findings } from './Review.tsx'
+import { LocalKeys, macOrigin } from './LocalKeys.tsx'
 import { TutorPanel } from './TutorPanel.tsx'
 
 type Panel =
+  | 'keys'
   | 'tutor'
   | 'history'
   | 'review'
@@ -83,6 +86,7 @@ function App() {
     setParent(id)
     if (!id && location.hash.startsWith('#practice/')) history.replaceState(null, '', location.pathname)
   }
+  const [arabicCues, setArabicCues] = useState(false)
   const [remote, setRemote] = useState(false)
   const ar = s.lang === 'ar',
     t = (arabic: string, english: string) => (ar ? arabic : english)
@@ -123,6 +127,7 @@ function App() {
   const close = () => {
     show(undefined)
     setRemote(false)
+    setArabicCues(false)
     p.silence()
   }
   function drill(surah: number, n: number, id?: string) {
@@ -135,6 +140,13 @@ function App() {
     window.scrollTo(0, 0)
   }
   useEffect(() => {
+    if (location.hash === '#live' || location.hash === '#keys') {
+      patch({ surah: 1, from: 1, to: 7, mode: 'live', hidden: false })
+      select(1)
+      if (location.hash === '#keys' && location.origin === macOrigin) show('keys')
+      history.replaceState(null, '', location.pathname)
+      return
+    }
     const match = /^#practice\/(\d{1,3})\/(\d{1,3})$/.exec(location.hash)
     if (match && surahs.some((b) => b.id === +match[1] && b.ayahs[+match[2] - 1]))
       drill(+match[1], +match[2], history.state?.source)
@@ -157,7 +169,14 @@ function App() {
   function start(check: boolean) {
     close()
     setPeek(false)
-    p.start(s, focus, remote && !!cap?.connected && online, check, parent)
+    p.start(
+      s,
+      focus,
+      remote && !!cap?.connected && online,
+      check,
+      parent,
+      arabicCues && !!cap?.arabicCues,
+    )
   }
   function see() {
     if (exam) {
@@ -216,6 +235,7 @@ function App() {
     return () => window.removeEventListener('keydown', key)
   }, [phase, panel, p])
   const titles = {
+    keys: t('مفاتيح الخدمات', 'API keys'),
     tutor: t('اسأل المرشد الصوتي', 'Ask voice tutor'),
     history: t('سجل التلاوة', 'Practice history'),
     review: t('المراجعة', 'Review'),
@@ -266,6 +286,7 @@ function App() {
       </button>
     </div>
   )
+  const canSave = location.origin === macOrigin && cap?.localSettings
   const settings = (
     <>
       <label>
@@ -283,6 +304,12 @@ function App() {
       <div className="setting">
         {t('حجم خط المصحف', 'Quran text size')}
         {sizeControl}
+        {canSave && (
+          <button className="outline" disabled={active} onClick={() => show('keys')}>
+            <KeyRound size={18} />
+            {titles.keys}
+          </button>
+        )}
       </div>
       <label className="setting">
         {t('إخفاء النص أثناء التدريب', 'Hide text during practice')}
@@ -443,7 +470,7 @@ function App() {
           peek={see}
           marked={!!mark}
           onMark={!exam ? toggleMark : undefined}
-          focus={!exam ? (currentIssue?.location ?? lesson) : undefined}
+          focus={!exam ? (r.cue?.location ?? currentIssue?.location ?? lesson) : undefined}
           track={!exam && phase === 'recording' ? currentEvent?.location : undefined}
         />
         {idle && parent && (
@@ -501,6 +528,35 @@ function App() {
           </div>
         ) : (
           <>
+            {r.cue && !exam && ['coaching', 'paused'].includes(phase) && (
+              <aside className="voice-feedback" role="status">
+                <strong>
+                  {r.cue.status === 'checking'
+                    ? t('توقّف الميكروفون · جارٍ التحقّق من الملاحظة…', 'Mic off · checking Nabr feedback…')
+                    : r.cue.status === 'connecting'
+                      ? t(
+                          'توقّف الميكروفون · يُحضّر GPT-Live الإرشاد…',
+                          'Mic off · GPT-Live is preparing the tip…',
+                        )
+                      : r.cue.status === 'speaking'
+                        ? t('إرشاد صوتي من GPT-Live · الميكروفون مغلق', 'GPT-Live speaking · mic off')
+                        : r.cue.status === 'error'
+                          ? t(
+                              'تعذّر تشغيل الإرشاد الصوتي. يمكنك قراءة الملاحظة.',
+                              'Voice unavailable. Read the tip below.',
+                            )
+                          : t(
+                              'ملاحظة مبدئية · يمكنك إعادة الآية الآن',
+                              'Tentative feedback · you can repeat the ayah now',
+                            )}
+                </strong>
+                {r.cue.status !== 'checking' && (
+                  <p lang="ar" dir="rtl">
+                    {r.cue.text}
+                  </p>
+                )}
+              </aside>
+            )}
             {['paused', 'boundary'].includes(phase) && !exam && (
               <div className="feedback">
                 {review && r.session && (
@@ -576,6 +632,20 @@ function App() {
       </footer>
       {panel && (
         <Modal key={panel} title={titles[panel]} close={close}>
+          {panel === 'keys' &&
+            (canSave ? (
+              <LocalKeys
+                t={t}
+                done={close}
+                changed={async () => {
+                  setCap(await api.capabilities())
+                }}
+              />
+            ) : (
+              <p role="status">
+                {t('بانتظار الاتصال بالخادم المحلي…', 'Waiting for the local server…')}
+              </p>
+            ))}
           {panel === 'settings' && settings}
           {panel === 'tutor' && <TutorPanel p={p} t={t} close={close} />}
           {panel === 'surah' &&
@@ -681,13 +751,52 @@ function App() {
                   {t('التقييم المتصل غير متاح حاليًا.', 'Connected assessment is unavailable right now.')}
                 </small>
               )}
+              {canSave && (!cap?.connected || !cap?.tutor) && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    setRemote(false)
+                    setArabicCues(false)
+                    show('keys')
+                  }}
+                >
+                  <KeyRound size={18} />
+                  {titles.keys}
+                </button>
+              )}
               {cap?.connected && online && (
                 <label className="setting">
                   {t('تقييم متصل عبر Nabr', 'Connected assessment via Nabr')}
-                  <input type="checkbox" checked={remote} onChange={() => setRemote(!remote)} />
+                  <input
+                    type="checkbox"
+                    checked={remote}
+                    onChange={() => {
+                      setRemote(!remote)
+                      setArabicCues(false)
+                    }}
+                  />
                 </label>
               )}
+              {remote && cap?.arabicCues && s.mode === 'live' && (
+                <>
+                  <label className="setting cue-consent">
+                    {t('تصحيح صوتي بالعربية', 'Arabic voice corrections')}
+                    <input
+                      type="checkbox"
+                      checked={arabicCues}
+                      onChange={(e) => setArabicCues(e.target.checked)}
+                    />
+                  </label>
+                  <small>
+                    {t(
+                      'تجريبي · بعد سكون في نهاية الآية يتوقف الميكروفون، ويُرسل الإرشاد إلى GPT-Live دون صوت تلاوتك. قد يخطئ التقييم وتُحتسب رسوم على المكالمات. حتى ثلاث مكالمات صوتية في الجلسة.',
+                      'Experimental · At a quiet ayah ending, the mic stops. GPT-Live receives a short tip without your recitation audio. Findings can be wrong. Up to three voice calls per session, which may incur charges.',
+                    )}
+                  </small>
+                </>
+              )}
               {remote &&
+                !arabicCues &&
                 cap?.tutor &&
                 s.mode !== 'exam' &&
                 lessons.some(
@@ -704,8 +813,8 @@ function App() {
               {remote ? (
                 <p>
                   {t(
-                    'أوافق على إرسال صوت التلاوة إلى خادم التطبيق ثم Nabr لتحديد الكلمات والتقييم التجريبي. قد يحتفظ المزوّد بالبيانات. لا مقاطعات آلية.',
-                    'I agree to send recitation audio to the app server and Nabr for word alignment and tentative assessment. Provider retention may apply. Automatic interruptions are off.',
+                    'أوافق على إرسال صوت التلاوة إلى خادم التطبيق ثم Nabr لتحديد الكلمات والتقييم التجريبي. قد يحتفظ المزوّد بالبيانات.',
+                    'I agree to send recitation audio to the app server and Nabr for word alignment and tentative assessment. Provider retention may apply.',
                   )}
                 </p>
               ) : (

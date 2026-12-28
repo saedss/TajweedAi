@@ -30,6 +30,14 @@
           "connected": {
             "type": "boolean"
           },
+          "localSettings": {
+            "type": "boolean",
+            "const": true
+          },
+          "arabicCues": {
+            "type": "boolean",
+            "const": true
+          },
           "tutor": {
             "type": "boolean"
           },
@@ -134,6 +142,11 @@
               "ar-EG"
             ]
           },
+          "arabicCues": {
+            "description": "Opt in to experimental spoken Arabic review at ayah boundaries for this live session",
+            "type": "boolean",
+            "const": true
+          },
           "consent": {
             "type": "boolean",
             "const": true,
@@ -202,6 +215,11 @@
                       "type": "null"
                     }
                   ]
+                },
+                "cueSeq": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
                 },
                 "from": {
                   "type": "integer",
@@ -522,6 +540,11 @@
               }
             ]
           },
+          "cueSeq": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
           "from": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -806,6 +829,11 @@
               "ar-EG"
             ]
           },
+          "arabicCues": {
+            "description": "Opt in to experimental spoken Arabic review at ayah boundaries for this live session",
+            "type": "boolean",
+            "const": true
+          },
           "consent": {
             "type": "boolean",
             "const": true,
@@ -839,6 +867,20 @@
         "required": [
           "attemptId",
           "ayah"
+        ],
+        "additionalProperties": false
+      },
+      "Park": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "attemptId"
         ],
         "additionalProperties": false
       },
@@ -891,6 +933,12 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "cueSeq": {
+            "description": "With prior Arabic review consent, speak this pending Nabr event once instead of starting Q&A",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
           "sdp": {
             "type": "string",
             "minLength": 1,
@@ -899,7 +947,7 @@
           "consent": {
             "type": "boolean",
             "const": true,
-            "description": "Separate permission to share a coaching question with OpenAI over WebRTC"
+            "description": "Permission for an OpenAI voice session for a question or a preauthorized one-way prompt"
           }
         },
         "required": [
@@ -1505,6 +1553,54 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Retry"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{id}/park": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "park",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Park"
               }
             }
           }

@@ -4,6 +4,8 @@ The web application is the first client. These are implementation targets for a 
 
 ## Shared contracts
 
+The Mac-only API key form is outside the native client. Never ship server credentials in the iOS app. Ignore `localSettings` and omit `arabicCues` by default. If a future deployment explicitly offers one-way prompts, follow the [park and retry lifecycle](api.md), send only a silent input track for automatic tips, and validate spoken output before playing. Keep microphone access for learner questions a separate action.
+
 Generate Codable models for [OpenAPI v1](../contracts/openapi.json) and implement the [socket protocol](api.md) over a dedicated URLSession and [URLSessionWebSocketTask](https://developer.apple.com/documentation/foundation/urlsessionwebsockettask). Send the exact service HTTPS origin on mutations and upgrades. Share a private cookie store across REST and WSS. Clear it after logout. Never place a cookie or provider key in a URL. Version the persisted guest metadata independently of the service.
 
 A session actor should own the active IDs, attempt sequence, mode and expiry. Keep a separate observable view model for SwiftUI rendering. Reject stale events before updating views or VoiceOver announcements. Preserve unknown optional evidence as absent. Replay the [example traces](../contracts/examples/) with a virtual clock and keep simulated events out of history. During exams withhold coaching, hints, playback and error announcements until the report. Track intentional peeks separately.

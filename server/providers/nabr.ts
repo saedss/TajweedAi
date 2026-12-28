@@ -217,18 +217,23 @@ export function createNabr(
           observe(location, 'finding', rule, { rule })
       }
     }
-    for (const m of [...r.tajweed_mistakes, ...r.letter_mistakes]) {
-      const location = mapped(m)
-      if (!location || !confirmations.has(position(location))) continue
-      const code = m.error_code && /^[a-z0-9_]{1,64}$/.test(m.error_code) ? m.error_code : 'unknown'
-      observe(location, 'finding', code, {
-        rule: categories.get(code) ?? 'unknown',
-        phoneme: m.letter,
-        evidence: {
-          code,
-          quality: totalFrames && (!activeFrames || noisyFrames > totalFrames / 2) ? 'poor' : 'unknown',
-        },
-      })
+    for (const items of [r.tajweed_mistakes, r.letter_mistakes]) {
+      for (const m of items) {
+        const location = mapped(m)
+        if (!location || !confirmations.has(position(location))) continue
+        const code = m.error_code && /^[a-z0-9_]{1,64}$/.test(m.error_code) ? m.error_code : 'unknown'
+        const rule = categories.get(code) ?? 'unknown'
+        const letter = rule === 'shaddah' || rule === 'letter-or-vowel'
+        observe(location, 'finding', code, {
+          rule: letter === (items === r.letter_mistakes) ? rule : 'unknown',
+          phoneme: m.letter,
+          evidence: {
+            code,
+            quality:
+              totalFrames && (!activeFrames || noisyFrames > totalFrames / 2) ? 'poor' : 'unknown',
+          },
+        })
+      }
     }
     // 8 is final for the surah. Selection end can precede the actual surah end.
     if (r.exit_code === 8) return end()

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AssessmentEvent, Session } from '../../shared/events.ts'
 import {
   contextFor,
+  cueSession,
   intent,
   runTutorTool,
   tutorInstructions,
@@ -69,12 +70,14 @@ export class TutorService {
     return { active: !!call, ...(call?.action ? { action: call.action } : {}) }
   }
 
-  async open(session: Session, sdp: string, finding?: AssessmentEvent) {
+  async open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string) {
     const { id } = session
+    const oneShot = cue !== undefined
     const { apiKey, model = 'gpt-live-1.2' } = this.config
     if (
       this.active(id) ||
       session.mode === 'exam' ||
+      (oneShot && session.mode !== 'live') ||
       !apiKey.trim() ||
       !['gpt-live-1.2', 'gpt-live-1.1'].includes(model) ||
       sdp.length > 64000 ||
@@ -84,6 +87,9 @@ export class TutorService {
       /^m=(?!audio |application )/m.test(sdp)
     )
       throw new Error(reason)
+    const prompt = oneShot ? cueSession(cue) : undefined
+    const events = ['session.started', 'session.closed', 'error']
+    if (oneShot) events.push('session.output_transcript.delta')
     const allowance = this.usage.get(id) ?? { ms: 0, calls: 0 }
     if (allowance.calls >= maxCalls || allowance.ms >= budgetMs) throw new Error('tutor-limit')
     if (!allowance.calls) {
@@ -92,7 +98,7 @@ export class TutorService {
     }
     allowance.calls++
     const call: Connection = {
-      context: contextFor({ ...session }, finding),
+      context: oneShot ? { session } : contextFor({ ...session }, finding),
       started: Date.now(),
       transcript: '',
       seen: new Set(),
@@ -106,7 +112,7 @@ export class TutorService {
       clearTimeout(call.idle)
       call.idle = setTimeout(stop, idleMs).unref()
     }
-    call.limit = setTimeout(stop, Math.min(callMs, budgetMs - allowance.ms)).unref()
+    call.limit = setTimeout(stop, Math.min(oneShot ? 22000 : callMs, budgetMs - allowance.ms)).unref()
     resetIdle()
     try {
       const authorization = 'Bearer ' + apiKey
@@ -119,13 +125,13 @@ export class TutorService {
           session: {
             model,
             store: false,
-            speech_eagerness: 'low',
-            instructions: tutorInstructions(call.context),
+            speech_eagerness: oneShot ? 'high' : 'low',
+            ...(prompt ?? { instructions: tutorInstructions(call.context) }),
             delegation: { type: 'client' },
             client: {
               data_channel: {
                 allowed_client_events: ['session.close'],
-                allowed_server_events: ['session.started', 'session.closed', 'error'].map((type) => ({
+                allowed_server_events: events.map((type) => ({
                   type,
                 })),
               },
@@ -154,6 +160,15 @@ export class TutorService {
           }
           if (!current()) return
           if (event.type === 'error') return stop()
+          if (oneShot) {
+            // No delegation or learner speech is permitted in this route.
+            if (
+              event.type === 'session.delegation.created' ||
+              (event.type === 'session.input_transcript.delta' && event.delta?.trim())
+            )
+              stop()
+            return
+          }
           if (event.type === 'session.input_transcript.delta' && event.delta) {
             resetIdle()
             call.transcript = (call.transcript + event.delta).slice(-512)

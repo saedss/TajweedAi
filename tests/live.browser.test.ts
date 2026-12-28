@@ -107,3 +107,12 @@ test('browser gates input until started, discards old audio and never opens an e
   assert.equal(deletions, 1)
   assert.deepEqual(statuses, ['closed', 'connecting', 'listening', 'closed'])
 })
+
+test('Arabic coach transcript permits spelling and numeral variation, rejects omissions or additions', async () => {
+  const { matchesCue } = await import('../web/src/live.ts')
+  assert.ok(matchesCue('أعد   ستةَ مراتٍ!', 'أعِد ٦ مرات.'))
+  assert.ok(matchesCue('ملاحظة مبدئية من نبر! أعد ستّ حركات', 'مُلاحظةٌ مبدئية من نَبْر. أعِد 6 حركات.'))
+  assert.ok(!matchesCue('أعِد حركتين', 'أعد ست حركات.'))
+  assert.ok(!matchesCue('أعد ست حركات. أحسنت', 'أعد ست حركات.'))
+  assert.ok(!matchesCue('', 'أعد ست حركات.'))
+})

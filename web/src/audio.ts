@@ -1,3 +1,4 @@
+import { Resampler } from './pcm.ts'
 import worklet from 'virtual:mic-source'
 export interface Capture {
   open(): Promise<void>
@@ -5,7 +6,7 @@ export interface Capture {
 }
 export class Microphone implements Capture {
   private ctx?: AudioContext
-  private node?: AudioWorkletNode
+  private node?: AudioWorkletNode | ScriptProcessorNode
   private stream?: MediaStream
   private done = false
   constructor(
@@ -35,18 +36,42 @@ export class Microphone implements Capture {
       stream.getTracks().forEach((t) => {
         t.onended = t.onmute = this.lost
       })
-      await ctx.audioWorklet.addModule(
-        'data:text/javascript;charset=utf-8,' + encodeURIComponent(worklet),
-      )
-      if (this.done) return
-      const node = (this.node = new AudioWorkletNode(ctx, 'microphone', {
-        channelCount: 1,
-        channelCountMode: 'explicit',
-      }))
-      node.port.onmessage = (e) => {
-        if (!this.done) this.input(e.data)
+      if (!navigator.onLine && ctx.createScriptProcessor) {
+        // Offline WebKit can stall loading even a local Blob worklet. This
+        // path is only for local replay. Connected runs always use the worklet.
+        const sampler = new Resampler(ctx.sampleRate)
+        let block = new Int16Array(320),
+          i = 0
+        const fallback = (this.node = ctx.createScriptProcessor(1024, 1, 1))
+        fallback.onaudioprocess = (e) => {
+          if (this.done) return
+          sampler.push(e.inputBuffer.getChannelData(0), (sample) => {
+            block[i++] = sample
+            if (i === 320) {
+              this.input(block)
+              block = new Int16Array(320)
+              i = 0
+            }
+          })
+        }
+      } else {
+        const moduleUrl = URL.createObjectURL(new Blob([worklet], { type: 'text/javascript' }))
+        try {
+          await ctx.audioWorklet.addModule(moduleUrl)
+        } finally {
+          URL.revokeObjectURL(moduleUrl)
+        }
+        if (this.done) return
+        const node = (this.node = new AudioWorkletNode(ctx, 'microphone', {
+          channelCount: 1,
+          channelCountMode: 'explicit',
+        }))
+        node.port.onmessage = (e) => {
+          if (!this.done) this.input(e.data)
+        }
+        node.onprocessorerror = this.lost
       }
-      node.onprocessorerror = this.lost
+      const node = this.node
       ctx.onstatechange = () => {
         if (!this.done && ctx.state !== 'running') this.lost()
       }
@@ -68,7 +93,8 @@ export class Microphone implements Capture {
     })
     this.stream = undefined
     if (this.node) {
-      this.node.port.close()
+      if ('port' in this.node) this.node.port.close()
+      else this.node.onaudioprocess = null
       this.node.disconnect()
       this.node = undefined
     }

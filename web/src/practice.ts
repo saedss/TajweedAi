@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Observation, type Session } from '../../contracts/client.ts'
+import { getWords } from '../../shared/content.ts'
+import { arabicCue, type ArabicCue } from '../../shared/arabic-cue.ts'
+import { startTutor, type Tutor } from './live.ts'
 import { Microphone, Playback, level } from './audio.ts'
 import { wav } from './pcm.ts'
 import type { Settings, Practice, Take } from './preferences.ts'
@@ -10,6 +13,7 @@ type Phase =
   | 'check'
   | 'connecting'
   | 'recording'
+  | 'coaching'
   | 'paused'
   | 'boundary'
   | 'finalizing'
@@ -32,6 +36,15 @@ type Run = {
   online: boolean
   lastSound: number
   expire?: number
+  arabicCues?: boolean
+  cue?: ArabicCue & { status: 'checking' | 'connecting' | 'speaking' | 'error' | 'closed' }
+  announcement?: Tutor
+  endedAt?: number
+  drainUntil?: number
+  lastVoice?: number
+  nextCue?: ArabicCue
+  aligned?: Observation['location']
+  pending?: Observation['location'][]
 }
 const uuid = () => crypto.randomUUID()
 const blank = (): Run => ({
@@ -87,7 +100,22 @@ export function usePractice(save: (p: Practice) => void) {
     r.packet = []
     setEnergy(0)
   }
+  function stopCue() {
+    const r = run.current
+    const tutor = r.announcement
+    if (r.cue) r.drainUntil = performance.now() + 300
+    r.announcement = undefined
+    r.cue = undefined
+    r.nextCue = undefined
+    tutor?.close()
+  }
+  function skipCue() {
+    if (phaseRef.current !== 'coaching') return
+    stopCue()
+    move('paused')
+  }
   function reset() {
+    stopCue()
     const old = run.current
     silence()
     release()
@@ -120,6 +148,7 @@ export function usePractice(save: (p: Practice) => void) {
       warn(reason)
       return
     }
+    stopCue()
     pause()
     r.socket?.close()
     r.socket = undefined
@@ -150,6 +179,7 @@ export function usePractice(save: (p: Practice) => void) {
     const r = run.current
     release()
     silence()
+    stopCue()
     move('finalizing')
     clearTimeout(r.expire)
     const socket = r.socket
@@ -214,6 +244,93 @@ export function usePractice(save: (p: Practice) => void) {
     if (t && phaseRef.current === 'recording') t.through = ayah
     refresh()
   }
+  // Stop the microphone first. Only a finalized, still-matching attempt may
+  // request one-way speech. No microphone or grader is shared with GPT-Live.
+  async function announce(r: Run, session: Session, requested: ArabicCue) {
+    const socket = r.socket
+    r.socket = undefined
+    release()
+    socket?.pause()
+    move('coaching')
+    warn(null)
+    const prompt: NonNullable<Run['cue']> = { ...requested, status: 'checking' }
+    r.cue = prompt
+    r.nextCue = undefined
+    r.ayah = prompt.location.ayah
+    const current = () =>
+      run.current === r &&
+      r.cue === prompt &&
+      phaseRef.current === 'coaching' &&
+      r.session?.attemptId === session.attemptId &&
+      !r.mic &&
+      !r.socket &&
+      !document.hidden
+    const done = (error: boolean) => {
+      if (!current()) return
+      r.announcement = undefined
+      r.drainUntil = performance.now() + 300
+      prompt.status = error ? 'error' : 'closed'
+      move('paused')
+    }
+    try {
+      const report = await api.park(session)
+      if (!current()) return
+      r.session = report
+      r.events = report.events
+      const fresh = arabicCue({ ...report, from: report.attempts.at(-1)!.from }, report.events)
+      if (
+        !current() ||
+        report.finishedAt ||
+        !report.arabicCues ||
+        fresh?.seq !== prompt.seq ||
+        fresh.text !== prompt.text ||
+        report.disputes.some((d) => d.seq === prompt.seq)
+      ) {
+        skipCue()
+        return
+      }
+      r.announcement = startTutor({
+        sessionId: report.id,
+        attemptId: report.attemptId,
+        cueSeq: prompt.seq,
+        cueText: prompt.text,
+        active: current,
+        onStatus(status) {
+          if (!current()) return
+          if (status === 'closed' || status === 'error') done(status === 'error')
+          else if (status === 'speaking' || status === 'connecting') {
+            prompt.status = status
+            refresh()
+          }
+        },
+        onAction: () => {},
+      })
+    } catch {
+      done(true)
+    } finally {
+      socket?.close()
+    }
+  }
+  function checkCue(r: Run) {
+    if (!r.arabicCues || !r.session || phaseRef.current !== 'recording' || document.hidden) return
+    const ended = r.endedAt !== undefined
+    const last = r.aligned
+    const atBoundary =
+      last &&
+      last.word === getWords(last.surah, last.ayah).length &&
+      !r.pending?.some((loc) => loc.ayah > last.ayah || (loc.ayah === last.ayah && loc.word < last.word))
+    // Silence alone, including a breath mid-ayah, cannot trigger speech.
+    if (
+      r.nextCue &&
+      (ended || (atBoundary && last.ayah >= r.nextCue.location.ayah)) &&
+      r.lastVoice !== undefined &&
+      r.ms - r.lastVoice >= 500
+    ) {
+      void announce(r, r.session, r.nextCue)
+      return
+    }
+    if (ended && (!r.nextCue || r.ms - r.endedAt! >= 2500)) void finish()
+  }
   function capture(samples: Int16Array) {
     const r = run.current
     const power = level(samples)
@@ -224,6 +341,7 @@ export function usePractice(save: (p: Practice) => void) {
     if (phaseRef.current !== 'recording') return
     const active = r.takes.at(-1)!
     if (power > 0.08) r.lastSound = r.ms
+    if (power > 0.23) r.lastVoice = r.ms + 20
     r.audio.at(-1)!.push(samples)
     r.ms += 20
     active.ms += 20
@@ -240,6 +358,7 @@ export function usePractice(save: (p: Practice) => void) {
         r.socket.send(packet)
       }
     }
+    if (r.arabicCues && r.ms % 80 === 0) checkCue(r)
     if (r.ms >= 15 * 60 * 1000) {
       warn('limit')
       void finish()
@@ -247,7 +366,7 @@ export function usePractice(save: (p: Practice) => void) {
   }
   async function open(after: () => void) {
     const r = run.current
-    const drained = player.current.drainTime
+    const drained = Math.max(player.current.drainTime, r.drainUntil ?? 0)
     silence()
     release()
     warn(null)
@@ -284,12 +403,25 @@ export function usePractice(save: (p: Practice) => void) {
     try {
       const session = r.session
         ? await api.retry(r.session, r.ayah)
-        : await api.start({ surah, mode, from: r.ayah, to, language: coach, consent: true })
+        : await api.start({
+            surah,
+            mode,
+            from: r.ayah,
+            to,
+            language: coach,
+            consent: true,
+            ...(r.arabicCues ? { arabicCues: true as const } : {}),
+          })
       if (!active()) {
         void api.finish(session).catch(() => {})
         return
       }
       r.session = session
+      r.endedAt = undefined
+      r.lastVoice = undefined
+      r.nextCue = undefined
+      r.aligned = undefined
+      r.pending = undefined
       r.events = [...session.events]
       const socket = (r.socket = api.stream(session, {
         ready: () => {
@@ -305,11 +437,22 @@ export function usePractice(save: (p: Practice) => void) {
           if (e.observation === 'unassessed')
             r.events = r.events.filter((prior) => prior.observation !== 'aligned')
           r.events.push(e)
+          if (r.arabicCues && session.arabicCues) {
+            if (e.observation === 'aligned') r.aligned = e.location
+            if (e.observation === 'heard') r.pending = e.evidence.pending
+            if (e.observation === 'dismissed' || e.observation === 'unassessed') r.aligned = undefined
+            r.nextCue = arabicCue({ ...session, from: session.attempts.at(-1)!.from }, r.events)
+          }
           if (e.observation === 'aligned' && phaseRef.current === 'recording') navigate(e.location.ayah)
           else refresh()
         },
         ended: () => {
-          if (r === run.current && socket === r.socket) void finish()
+          if (r !== run.current || socket !== r.socket) return
+          r.socket = undefined
+          if (r.arabicCues && r.nextCue && phaseRef.current === 'recording') {
+            r.endedAt = r.ms
+            checkCue(r)
+          } else void finish()
         },
         lost: () => {
           if (r === run.current && socket === r.socket) interrupt('network')
@@ -321,10 +464,23 @@ export function usePractice(save: (p: Practice) => void) {
       old?.close()
     }
   }
-  function start(options: Settings, ayah: number, online: boolean, check: boolean, parent?: string) {
+  function start(
+    options: Settings,
+    ayah: number,
+    online: boolean,
+    check: boolean,
+    parent?: string,
+    arabicCues = false,
+  ) {
     reset()
     const r = run.current
-    Object.assign(r, { options, ayah, online, parent })
+    Object.assign(r, {
+      options,
+      ayah,
+      online,
+      parent,
+      arabicCues: online && options.mode === 'live' && arabicCues,
+    })
     r.expire = window.setTimeout(
       () => {
         if (run.current === r) {
@@ -340,6 +496,8 @@ export function usePractice(save: (p: Practice) => void) {
     })
   }
   function resume(retry = false, ayah = run.current.ayah) {
+    if (phaseRef.current === 'coaching') return
+    if (run.current.cue) stopCue()
     const r = run.current
     if (r.takes.at(-1)?.through !== ayah || (r.online && !r.socket)) retry = true
     r.ayah = ayah
@@ -376,6 +534,7 @@ export function usePractice(save: (p: Practice) => void) {
     playing,
     play,
     silence,
+    skipCue,
     pause,
     reset,
     start,

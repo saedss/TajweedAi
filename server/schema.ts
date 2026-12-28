@@ -11,10 +11,15 @@ export const startSchema = z.strictObject({
   to: coordinate,
   mode: z.enum(['ayah', 'live', 'exam', 'learn']),
   language: z.enum(['en', 'ar', 'ar-EG']),
+  arabicCues: z
+    .literal(true)
+    .optional()
+    .describe('Opt in to experimental spoken Arabic review at ayah boundaries for this live session'),
   consent: z.literal(true).describe('Explicit permission to stream this session to Nabr via the API'),
 })
 const target = z.strictObject({ attemptId })
 const peeks = z.int().nonnegative().max(10000)
+export const parkSchema = target
 export const finishSchema = target.extend({ peeks: peeks.optional() })
 export const retrySchema = target.extend({ ayah: coordinate })
 export const disputeSchema = z.strictObject({
@@ -22,14 +27,22 @@ export const disputeSchema = z.strictObject({
   action: z.enum(['flag', 'dismiss']),
 })
 export const tutorSchema = target.extend({
+  cueSeq: z
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'With prior Arabic review consent, speak this pending Nabr event once instead of starting Q&A',
+    ),
   sdp: z.string().min(1).max(64000),
   consent: z
     .literal(true)
-    .describe('Separate permission to share a coaching question with OpenAI over WebRTC'),
+    .describe('Permission for an OpenAI voice session for a question or a preauthorized one-way prompt'),
 })
 export const attemptSchema = z.strictObject({
   id: attemptId,
   previousId: attemptId.nullable(),
+  cueSeq: z.int().positive().optional(),
   from: coordinate,
   startedAt: z.iso.datetime(),
   durationMs: z.int().nonnegative(),
@@ -51,6 +64,8 @@ export type Report = z.infer<typeof reportSchema>
 
 export const capabilitiesSchema = z.strictObject({
   connected: z.boolean(),
+  localSettings: z.literal(true).optional(),
+  arabicCues: z.literal(true).optional(),
   tutor: z.boolean(),
   reasons: z.array(z.string()),
   rules: z.array(z.string()).describe('Tentative provider categories. Review only.'),

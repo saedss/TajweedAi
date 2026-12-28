@@ -97,8 +97,8 @@ export const modeInfo = {
     'Mark each ayah boundary to listen back and review.',
   ],
   live: [
-    'تابع القراءة دون توقف. المقاطعات الآلية معطّلة حتى اعتماد القواعد.',
-    'Recite continuously. Automatic interruptions await rule validation.',
+    'اقرأ وتوقّف قليلًا عند نهاية كل آية. الإرشاد الصوتي التجريبي اختياري عند توفّره.',
+    'Pause briefly at each ayah ending. Experimental voice tips are optional when available.',
   ],
   exam: [
     'لا تلميحات حتى الإنهاء. تُسجّل كل نظرة إلى النص المخفي.',

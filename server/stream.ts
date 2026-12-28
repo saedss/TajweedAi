@@ -20,7 +20,7 @@ export type AssessmentFactory = (
   },
 ) => Assessment
 export interface Tutor {
-  open(session: Session, sdp: string, finding?: AssessmentEvent): Promise<{ sdp: string }>
+  open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string): Promise<{ sdp: string }>
   close(sessionId: string): void
   active(sessionId: string): boolean
   status(sessionId: string): { active: boolean; action?: 'retry' | 'reference' }

@@ -22,13 +22,23 @@ Use loopback on this computer for mic access. A phone's loopback address points 
 3. Choose **جرّب مثالًا / Try an example**. Watch the delayed finding at 1:7, open **لماذا؟ / Why?** and compare self-correction, a silent exam or the ghunnah example at 108:1. The event-speed selector only changes the simulation clock. English tips play from two bundled AI voice clips. Arabic tips use a local device voice. Use **Example voice** to choose an Arabic voice or captions only. Select **Practice this ayah** to leave the simulation and open the microphone consent screen. On a configured server, select **Connected assessment via Nabr** and give consent. Pause and choose **Ask voice tutor** for a separate GPT-Live conversation on a supported lesson.
 4. For a real self-practice drill choose **تعلّم / Learn**, select one rule and record your own readings. Bookmark an ayah to find it later in Review. A link such as [1:7](http://127.0.0.1:5173/#practice/1/7) opens a specific practice range. The browser history state can retain the originating bookmark or attempt ID on this device.
 
+## Private Arabic voice pilot on macOS
+
+For the saved-key launcher, install dependencies, build with `npm run build`, and use `python3 -I scripts/start-mac.py`. See [Mac setup](docs/keychain.md) for the local database and Swift requirements. The standard development server uses environment credentials and does not expose the Keychain form.
+
+1. Open [API keys](http://127.0.0.1:8788/#keys) or select Settings → API keys. Check **Help improve Nabr** is off, confirm this in the form and save your Nabr and OpenAI keys to Keychain. You can replace or remove them later.
+2. Open [Live coach](http://127.0.0.1:8788/#live) for Al-Fatihah. Choose Start reciting → Connected assessment via Nabr → Arabic voice corrections → Agree and start. Both choices are opt-in for each session.
+3. Pause briefly at ayah endings. An eligible, tentative Nabr finding can pause capture and trigger one Arabic tip from GPT-Live. Allow time for the complete tip to be generated and checked. You can skip the cue, repeat the ayah or finish. Practice resumes only on your gesture.
+
+This private experiment can incur charges. The tutor shares a three-call budget between these prompts and voluntary questions. Read [limits and data flow](docs/providers.md) before using it. No teacher-validated automatic grading is enabled.
+
 ## What is assessed
 
 | Path | Behavior |
 | --- | --- |
-| Self-practice | An AudioWorklet captures and resamples audio locally. No grade or inferred progress. Mark ayah boundaries yourself. Live coach allows continuous reading. Exam suppresses hints and logs intentional peeks at hidden text. |
+| Self-practice | An AudioWorklet captures and resamples audio locally. An offline-only fallback handles WebKit devices that block worklet loading. No grade or inferred progress. Mark ayah boundaries yourself. Live coach allows continuous reading. Exam suppresses hints and logs intentional peeks at hidden text. |
 | Guided example | Timed, fictional events demonstrate a correction. There is no mic request, session submission or history entry. The simulated policy cannot authorize a real interruption. |
-| Connected practice | After configuration and separate consent, the backend routes audio to Nabr for alignment and tentative review. OpenAI voice coaching is optional and requires another consent while grading is stopped. The initial validated interruption list is empty. |
+| Connected practice | After configuration and separate consent, the backend routes audio to Nabr for alignment and tentative review. The separate OpenAI voice options require explicit consent and run with grading stopped. The initial validated interruption list is empty. |
 | Reference recitation | Only recordings imported with documented permission and verified reciter metadata can play. None are bundled. Quranic text is never sent to device speech synthesis. |
 
 Local history and bookmarks use browser storage. Remove them in History and Review. Audio stays in bounded session memory, including during local playback. The session limit is 15 minutes or 30 attempts. Leaving the session or closing the page clears clips. After Finish the replay window lasts at most five minutes. A background interruption releases the mic and requires another gesture. Local practice can continue after network loss with the app open. There is no offline install or cached cold-start guarantee.

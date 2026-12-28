@@ -8,6 +8,7 @@ import websocket from '@fastify/websocket'
 import { z } from 'zod'
 import { surahs, tanzilNotice } from '../shared/content.ts'
 import { Service, Problem, guestTTL, type Dependencies } from './service.ts'
+import { registerLocalSettings, type LocalSettings } from './local-settings.ts'
 import * as schema from './schema.ts'
 
 const prefix = '/api/v1'
@@ -17,7 +18,13 @@ const localHosts = new Set(['127.0.0.1', 'localhost', '[::1]'])
 const routeLimit = { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }
 
 export async function buildApp(
-  options: Dependencies & { origin?: string; staticRoot?: string | false } = {},
+  options: Dependencies & {
+    origin?: string
+    staticRoot?: string | false
+    configureLocal?: (
+      keys: LocalSettings,
+    ) => Pick<Dependencies, 'assessment' | 'tutor' | 'privacyConfirmed'>
+  } = {},
 ) {
   const url = options.origin ? new URL(options.origin) : undefined
   const secure = url?.protocol === 'https:'
@@ -34,7 +41,12 @@ export async function buildApp(
     requestTimeout: 15_000,
     trustProxy: secure ? 'loopback' : false,
   })
-  const service = new Service(options)
+  if (
+    options.configureLocal &&
+    (url?.origin !== 'http://127.0.0.1:8788' || process.platform !== 'darwin')
+  )
+    throw Error('Local settings require the dedicated Mac launcher.')
+  const service = new Service({ ...options, localSettings: !!options.configureLocal })
   await app.register(cookie)
   await app.register(websocket, { options: { maxPayload: 6448, perMessageDeflate: false } })
   app.addHook('onClose', async () => service.shutdown())
@@ -113,6 +125,10 @@ export async function buildApp(
         const { attemptId, ayah } = schema.retrySchema.parse(req.body)
         return service.transition((await guest(req)).owner, sessionId(req), attemptId, ayah)
       })
+      api.post('/sessions/:id/park', async (req) => {
+        const { attemptId } = schema.parkSchema.parse(req.body)
+        return service.park((await guest(req)).owner, sessionId(req), attemptId)
+      })
       api.post('/sessions/:id/finish', async (req) => {
         const { attemptId, peeks } = schema.finishSchema.parse(req.body)
         return service.transition((await guest(req)).owner, sessionId(req), attemptId, undefined, peeks)
@@ -130,9 +146,9 @@ export async function buildApp(
         return reply.clearCookie(key, cookieOptions).code(204).send()
       })
       api.post('/sessions/:id/tutor', routeLimit, async (req) => {
-        const { attemptId, sdp } = schema.tutorSchema.parse(req.body)
+        const { attemptId, sdp, cueSeq } = schema.tutorSchema.parse(req.body)
         const auth = await guest(req)
-        return service.startTutor(auth.owner, auth.expires, sessionId(req), attemptId, sdp)
+        return service.startTutor(auth.owner, auth.expires, sessionId(req), attemptId, sdp, cueSeq)
       })
       api.get('/sessions/:id/tutor', async (req) =>
         service.tutorStatus((await guest(req)).owner, sessionId(req)),
@@ -174,6 +190,8 @@ export async function buildApp(
     { prefix },
   )
 
+  const configure = options.configureLocal
+  if (configure) registerLocalSettings(app, (keys) => service.replaceProviders(configure(keys)))
   const root = options.staticRoot ?? fileURLToPath(new URL('../dist', import.meta.url))
   if (root && existsSync(root)) {
     await app.register(staticFiles, { root })

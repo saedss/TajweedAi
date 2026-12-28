@@ -243,7 +243,17 @@ export function Transport({
           </>
         )}
       </div>
-      {check ? (
+      {phase === 'coaching' ? (
+        <div className="rows actions">
+          <button className="primary" onClick={p.skipCue}>
+            {t('تخطّ الإرشاد', 'Skip cue')}
+          </button>
+          <button className="outline" onClick={() => void p.finish()}>
+            <Square />
+            {t('إنهاء', 'Finish')}
+          </button>
+        </div>
+      ) : check ? (
         <div className="rows">
           <span>
             {t(
@@ -306,7 +316,9 @@ export function Transport({
       {!r.online && <small>{t('تدريب ذاتي · بلا تقييم آلي', 'Self-practice · no AI assessment')}</small>}
       {r.online && (
         <small>
-          Nabr · {t('تقييم متصل', 'Connected practice')}{' '}
+          {r.arabicCues
+            ? t('Nabr · إرشاد عربي تجريبي من GPT-Live', 'Nabr · experimental Arabic tips with GPT-Live')
+            : 'Nabr · ' + t('تقييم متصل', 'Connected practice')}{' '}
           <button className="link" onClick={p.withdraw}>
             {t('أوقف مشاركة الصوت', 'Stop sharing audio')}
           </button>

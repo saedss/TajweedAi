@@ -87,6 +87,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{id}/park": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["park"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/{id}/finish": {
         parameters: {
             query?: never;
@@ -163,6 +181,10 @@ export interface components {
     schemas: {
         Capabilities: {
             connected: boolean;
+            /** @constant */
+            localSettings?: true;
+            /** @constant */
+            arabicCues?: true;
             tutor: boolean;
             reasons: string[];
             /** @description Tentative provider categories. Review only. */
@@ -187,6 +209,11 @@ export interface components {
             /** @enum {string} */
             language: "en" | "ar" | "ar-EG";
             /**
+             * @description Opt in to experimental spoken Arabic review at ayah boundaries for this live session
+             * @constant
+             */
+            arabicCues?: true;
+            /**
              * @description Explicit permission to stream this session to Nabr via the API
              * @constant
              */
@@ -205,6 +232,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 previousId: string | null;
+                cueSeq?: number;
                 from: number;
                 /** Format: date-time */
                 startedAt: string;
@@ -265,6 +293,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             previousId: string | null;
+            cueSeq?: number;
             from: number;
             /** Format: date-time */
             startedAt: string;
@@ -324,6 +353,11 @@ export interface components {
             /** @enum {string} */
             language: "en" | "ar" | "ar-EG";
             /**
+             * @description Opt in to experimental spoken Arabic review at ayah boundaries for this live session
+             * @constant
+             */
+            arabicCues?: true;
+            /**
              * @description Explicit permission to stream this session to Nabr via the API
              * @constant
              */
@@ -333,6 +367,10 @@ export interface components {
             /** Format: uuid */
             attemptId: string;
             ayah: number;
+        };
+        Park: {
+            /** Format: uuid */
+            attemptId: string;
         };
         Finish: {
             /** Format: uuid */
@@ -347,9 +385,11 @@ export interface components {
         Tutor: {
             /** Format: uuid */
             attemptId: string;
+            /** @description With prior Arabic review consent, speak this pending Nabr event once instead of starting Q&A */
+            cueSeq?: number;
             sdp: string;
             /**
-             * @description Separate permission to share a coaching question with OpenAI over WebRTC
+             * @description Permission for an OpenAI voice session for a question or a preauthorized one-way prompt
              * @constant
              */
             consent: true;
@@ -639,6 +679,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Retry"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Request failed */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    park: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Park"];
             };
         };
         responses: {
