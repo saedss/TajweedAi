@@ -1,3 +1,4 @@
+import type { TutorReview } from '../shared/tutor-review.ts'
 import { validWav } from '../shared/wav.ts'
 import type { WebSocket } from 'ws'
 import { assessmentEventSchema, type AssessmentEvent, type Session } from '../shared/events.ts'
@@ -21,7 +22,13 @@ export type AssessmentFactory = (
   },
 ) => Assessment
 export interface Tutor {
-  open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string): Promise<{ sdp: string }>
+  open(
+    session: Session,
+    sdp: string,
+    finding?: AssessmentEvent,
+    cue?: string,
+    review?: TutorReview,
+  ): Promise<{ sdp: string }>
   prepare?(session: Session, sdp: string): Promise<{ sdp: string }>
   speak?(sessionId: string, attemptId: string, cue: string): void
   close(sessionId: string): void

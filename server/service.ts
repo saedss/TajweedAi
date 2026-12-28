@@ -1,3 +1,4 @@
+import { tutorReviews } from '../shared/tutor-review.ts'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import type { WebSocket } from 'ws'
 import { arabicCue } from '../shared/arabic-cue.ts'
@@ -66,7 +67,7 @@ export class Service {
   private readonly routes = new Map<string, { owner: string; route: Route; preparationUsed?: boolean }>()
   private readonly tutors = new Map<
     string,
-    { owner: string; expire: NodeJS.Timeout; preparedAttempt?: string }
+    { owner: string; expire: NodeJS.Timeout; preparedAttempt?: string; findingSeq?: number }
   >()
   private readonly locks = new Map<string, Promise<void>>()
   private readonly sweep?: NodeJS.Timeout
@@ -208,9 +209,15 @@ export class Service {
     this.tutors.delete(id)
     this.deps.tutor?.close(id)
   }
-  private trackTutor(owner: string, id: string, deadline: number, preparedAttempt?: string) {
+  private trackTutor(
+    owner: string,
+    id: string,
+    deadline: number,
+    preparedAttempt?: string,
+    findingSeq?: number,
+  ) {
     const expire = setTimeout(() => this.stopTutor(id), Math.max(0, deadline - Date.now())).unref()
-    const entry = { owner, expire, preparedAttempt }
+    const entry = { owner, expire, preparedAttempt, findingSeq }
     this.tutors.set(id, entry)
     return entry
   }
@@ -257,11 +264,18 @@ export class Service {
 
   // Stop the grader, incorporate any matching final results and keep the practice
   // session open. All further grading requires a fresh attempt.
-  async park(owner: string, id: string, attemptId: string) {
+  async park(owner: string, id: string, attemptId: string, findingSeq?: number) {
     return this.serial(owner, async () => {
       const report = await this.load(owner, id)
       this.check(report, attemptId)
-      if (!this.deps.experimentalCues || report.mode !== 'live' || !report.arabicCues)
+      if (findingSeq !== undefined) {
+        if (
+          !this.deps.tutor ||
+          !tutorReviews(report, report.events).some((item) => item.seq === findingSeq)
+        )
+          throw new Problem(409, 'stale-finding')
+        this.stopTutor(id)
+      } else if (!this.deps.experimentalCues || report.mode !== 'live' || !report.arabicCues)
         throw new Problem(409, 'cues-unavailable')
       const route = this.routes.get(id)?.route
       if (route) {
@@ -314,8 +328,9 @@ export class Service {
       if (!target) throw new Problem(404, 'not-found')
       report.disputes = [...report.disputes.filter((d) => d.seq !== input.seq), input]
       if (
-        this.tutors.get(id)?.preparedAttempt === report.attemptId &&
-        report.attempts.at(-1)?.cueSeq === input.seq
+        this.tutors.get(id)?.findingSeq === input.seq ||
+        (this.tutors.get(id)?.preparedAttempt === report.attemptId &&
+          report.attempts.at(-1)?.cueSeq === input.seq)
       )
         this.stopTutor(id)
       await this.store.update(owner, report)
@@ -446,6 +461,7 @@ export class Service {
     attemptId: string,
     sdp: string,
     cueSeq?: number,
+    findingSeq?: number,
   ) {
     return this.serial(owner, async () => {
       const report = await this.load(owner, id)
@@ -456,6 +472,14 @@ export class Service {
         throw new Problem(409, 'route-unavailable')
       }
       const context = tutorContext(report)
+      if (cueSeq !== undefined && findingSeq !== undefined)
+        throw new Problem(400, 'conflicting-tutor-mode')
+      const review =
+        findingSeq === undefined
+          ? undefined
+          : tutorReviews(report, report.events).find((item) => item.seq === findingSeq)?.review
+      if (findingSeq !== undefined && (!review || report.attempts.at(-1)?.status !== 'ended'))
+        throw new Problem(409, 'stale-finding')
       let cueText: string | undefined
       if (cueSeq !== undefined) {
         if (report.fastCues) throw new Problem(409, 'cue-unavailable')
@@ -471,9 +495,15 @@ export class Service {
       )
       this.stopTutor(id)
       const deadline = Math.min(expires, Date.parse(report.startedAt) + maxSessionMs)
-      this.trackTutor(owner, id, deadline)
+      this.trackTutor(owner, id, deadline, undefined, findingSeq)
       try {
-        const answer = await tutor.open(context, sdp, cueText ? undefined : finding, cueText)
+        const answer = await tutor.open(
+          context,
+          sdp,
+          cueText || review ? undefined : finding,
+          cueText,
+          review,
+        )
         if (!this.tutors.has(id) || Date.now() >= deadline) throw new Problem(410, 'session-expired')
         return answer
       } catch {

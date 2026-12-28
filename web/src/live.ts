@@ -7,6 +7,7 @@ export interface TutorOptions {
   sessionId: string
   attemptId: string
   /** Only the sequence travels to our server. Local text gates playback. */
+  findingSeq?: number
   cueSeq?: number
   cueText?: string
   cuePhrases?: string[]
@@ -282,7 +283,7 @@ export function startTutor(options: TutorOptions): Tutor {
     posted = true
     const { sdp } = options.prepared
       ? await api.prepareTutor(session, offer)
-      : await api.tutor(session, offer, options.cueSeq)
+      : await api.tutor(session, offer, options.cueSeq, options.findingSeq)
     if (!current()) return close()
     // A cold opening message can reach the audio track before the first
     // data channel event. It still cannot play until session.started.

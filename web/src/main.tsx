@@ -30,6 +30,7 @@ import '@fontsource-variable/dm-sans'
 import '@fontsource/amiri/arabic-700.css'
 import './style.css'
 import { api, type Capabilities } from '../../contracts/client.ts'
+import { tutorReviews } from '../../shared/tutor-review.ts'
 import { getWords, surahs } from '../../shared/content.ts'
 import { getLesson, lessons } from '../../shared/lessons.ts'
 import {
@@ -273,14 +274,16 @@ function App() {
     }
   }, [phase, cue])
   const review = !!r.session && !exam && ['paused', 'boundary'].includes(phase)
-  const currentIssue = review
-    ? findings(r.events, r.session!).find((e) => e.attemptId === r.session!.attemptId)
-    : undefined
+  const issues = review
+    ? findings(r.events, r.session!).filter((e) => e.attemptId === r.session!.attemptId)
+    : []
+  const choices = review && r.session ? tutorReviews(r.session, r.events) : []
+  const selected = choices.find((item) => item.seq === cue?.seq) ?? choices[0]
+  const currentIssue = selected ? r.events.find((e) => e.seq === selected.seq) : issues[0]
   const updateSession = (data: NonNullable<typeof r.session>) => {
     if (r.session?.attemptId !== data.attemptId || (r.session.finishedAt && !data.finishedAt)) return
     r.session = data
-    if (r.cue && data.disputes.some((d) => d.seq === r.cue?.seq && d.action === 'dismiss'))
-      r.cue = undefined
+    if (r.cue && data.disputes.some((d) => d.seq === r.cue?.seq)) r.cue = undefined
     set((v) => ({ ...v }))
   }
   const sizeControl = (
@@ -611,7 +614,8 @@ function App() {
                     session={r.session}
                     events={r.events}
                     only="paused"
-                    preferredSeq={cue?.seq}
+                    preferredSeq={cue?.seq ?? selected?.seq}
+                    previous={selected?.review.previous}
                     update={updateSession}
                     drill={(_, n) => p.resume(true, n)}
                   />
@@ -619,13 +623,15 @@ function App() {
                 {review &&
                   cap?.tutor &&
                   r.session &&
-                  lessons.some(
-                    (l) =>
-                      l.status !== 'draft' &&
-                      l.surah === r.session!.surah &&
-                      l.ayah >= r.session!.from &&
-                      l.ayah <= r.session!.to,
-                  ) && (
+                  (selected ||
+                    (!issues.length &&
+                      lessons.some(
+                        (l) =>
+                          l.status !== 'draft' &&
+                          l.surah === r.session!.surah &&
+                          l.ayah >= r.session!.attempts.at(-1)!.from &&
+                          l.ayah <= r.session!.to,
+                      ))) && (
                     <button
                       className="outline"
                       onClick={() => {
@@ -694,7 +700,9 @@ function App() {
               </p>
             ))}
           {panel === 'settings' && settings}
-          {panel === 'tutor' && <TutorPanel p={p} t={t} close={close} />}
+          {panel === 'tutor' && (
+            <TutorPanel p={p} t={t} close={close} choices={choices} initialSeq={selected?.seq} />
+          )}
           {panel === 'surah' &&
             surahs.map((b) => (
               <button

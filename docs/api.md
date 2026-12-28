@@ -12,12 +12,12 @@ The [OpenAPI 3.1 document](../contracts/openapi.json) describes JSON over HTTPS 
 | `GET /sessions` | Guest history, newest first. Returns an empty list without an active guest. Use the individual report for a live snapshot. |
 | `GET /sessions/{id}` | Retrieve one owned session, attempts, evidence and disputes. |
 | `POST /sessions/{id}/retry` | Supply the current attempt ID and an ayah within the original range. This drains the old route and creates a linked attempt at that ayah. |
-| `POST /sessions/{id}/park` | For an opted-in Arabic review, send the current attempt ID. Finalize and close its grading route, preserve the session, and return the updated report. |
+| `POST /sessions/{id}/park` | Send the current attempt ID for an opted-in automatic prompt. To ask about a finding, also send its positive report sequence as `findingSeq`. Finalize and close grading, preserve the session and return the updated report. |
 | `POST /sessions/{id}/finish` | Supply the current attempt ID and optional exam peek count. Stop capture first. Calling Finish again for the same final attempt returns the same report. |
 | `POST /sessions/{id}/dispute` | Save `dismiss` or `flag` against a finding's event sequence. One choice per finding. |
 | `DELETE /sessions/{id}` | Close both audio routes and erase the report. |
 | `DELETE /guest` | Stop this guest's streams, remove all owned reports and expire the cookie. |
-| `POST /sessions/{id}/tutor` | With the grading socket closed and separate explicit consent, send an audio and data channel SDP offer plus current attempt ID. Apply the returned SDP answer to a fresh WebRTC peer. |
+| `POST /sessions/{id}/tutor` | With the grading socket closed and separate explicit consent, send `consent: true`, an audio and data channel SDP offer and the current attempt ID. Include the same `findingSeq` for a selected question. Apply the returned SDP answer to a fresh WebRTC peer. |
 | `POST /sessions/{id}/tutor/prepare` | During a live, explicitly opted-in fast attempt, send `attemptId`, `sdp` and `consent: true`. Apply the returned SDP once. Use only a synthetic silent outbound track. |
 | `POST /sessions/{id}/tutor/speak` | After `park` and `session.started`, send `attemptId` and `cueSeq` only. A 204 response accepts a request for one server-selected cue. Verify its audio independently. |
 | `DELETE /sessions/{id}/tutor/prepared/{attemptId}` | Cancel only the matching prepared peer. An older attempt cannot close a newer peer. |
@@ -33,6 +33,10 @@ A connected request body can look like this.
 ```
 
 The client must explicitly explain recipients and collect consent before setting any consent flag. Local practice and the guided demonstration never call these session endpoints.
+
+For a question on an active Nabr review, show the selected word and identify any previous attempt. A learner can select another available finding before consent. Stop capture, send `attemptId` and `findingSeq` to `park`, then check the returned report for withdrawals or interruption before opening the question microphone. Send those same two identifiers to `tutor` with the offer and separate consent. The server checks ownership and resolves the sequence in its own report. Never send diagnosis text, coordinates or recitation audio in a tutor request. A stale selection returns 409. Do not silently retry without `findingSeq`. It is mutually exclusive with the automatic `cueSeq` and is unavailable on prepare or speak.
+
+The selected issue must be eligible in the current attempt. In hands-free Live, an immediately preceding, ended attempt's `cueSeq` is also available if the current attempt explicitly links to it, starts at that ayah and has only alignment or no evidence so far. The retry action requires a user gesture and resumes from the selected ayah. No exam, finished session or disputed issue can supply question context. A separate question requires the tutor capability but no automatic speech opt-in.
 
 The optional capability `arabicCues` advertises experimental one-way voice reminders in Standard Arabic. Voice selection and instructions stay on the server. The validated grading list is still `interruptible`. Only after separate consent, send `arabicCues: true` on a Live coach start. On the first eligible live review finding, coalesce related messages for up to 40 ms. For on-demand corrections, stop the mic immediately, even mid-ayah. Park the attempt, recheck the updated events and send `cueSeq` alongside `attemptId`, `consent: true` and the WebRTC offer to the tutor endpoint. The server rejects disputed, stale, invented and repeated prompts. A recorded attempt `cueSeq` means a one-shot request was reserved, not that speech played. Omit the field for a separately authorized question. Use Retry for any subsequent capture after parking.
 

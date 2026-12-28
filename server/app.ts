@@ -126,8 +126,8 @@ export async function buildApp(
         return service.transition((await guest(req)).owner, sessionId(req), attemptId, ayah)
       })
       api.post('/sessions/:id/park', async (req) => {
-        const { attemptId } = schema.parkSchema.parse(req.body)
-        return service.park((await guest(req)).owner, sessionId(req), attemptId)
+        const { attemptId, findingSeq } = schema.parkSchema.parse(req.body)
+        return service.park((await guest(req)).owner, sessionId(req), attemptId, findingSeq)
       })
       api.post('/sessions/:id/finish', async (req) => {
         const { attemptId, peeks } = schema.finishSchema.parse(req.body)
@@ -146,9 +146,17 @@ export async function buildApp(
         return reply.clearCookie(key, cookieOptions).code(204).send()
       })
       api.post('/sessions/:id/tutor', routeLimit, async (req) => {
-        const { attemptId, sdp, cueSeq } = schema.tutorSchema.parse(req.body)
+        const { attemptId, sdp, cueSeq, findingSeq } = schema.tutorSchema.parse(req.body)
         const auth = await guest(req)
-        return service.startTutor(auth.owner, auth.expires, sessionId(req), attemptId, sdp, cueSeq)
+        return service.startTutor(
+          auth.owner,
+          auth.expires,
+          sessionId(req),
+          attemptId,
+          sdp,
+          cueSeq,
+          findingSeq,
+        )
       })
       api.get('/sessions/:id/tutor', async (req) =>
         service.tutorStatus((await guest(req)).owner, sessionId(req)),

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Observation, type Session } from '../../contracts/client.ts'
+import { tutorReviews } from '../../shared/tutor-review.ts'
 import { arabicCue, type ArabicCue } from '../../shared/arabic-cue.ts'
 import { startTutor, type Tutor } from './live.ts'
 import { Microphone, Playback, level, signalPause } from './audio.ts'
@@ -700,9 +701,36 @@ export function usePractice(save: (p: Practice) => void) {
       r.peeks++
       refresh()
     },
-    closeRoute: () => {
-      r.socket?.close()
+    async closeRoute(findingSeq?: number) {
+      const session = r.session
+      if (!session || r.mic || run.current !== r || !['paused', 'boundary'].includes(phaseRef.current))
+        return false
+      const socket = r.socket
       r.socket = undefined
+      try {
+        if (findingSeq === undefined) return true
+        // Finalize matching late corrections before starting a question.
+        // An explicit pause is not a lost route or an assessment gap.
+        const report = await api.park(session, findingSeq)
+        if (
+          r !== run.current ||
+          r.mic ||
+          r.session?.attemptId !== session.attemptId ||
+          !['paused', 'boundary'].includes(phaseRef.current) ||
+          report.id !== session.id ||
+          report.attemptId !== session.attemptId ||
+          report.finishedAt
+        )
+          return false
+        r.session = report
+        r.events = report.events
+        const active = tutorReviews(report, report.events).some((item) => item.seq === findingSeq)
+        if (!active && r.cue?.seq === findingSeq) stopCue()
+        refresh()
+        return active
+      } finally {
+        socket?.close()
+      }
     },
     withdraw: () => {
       r.socket?.close()

@@ -154,7 +154,7 @@ test('versioned tutor instructions keep Quran text, grades, simulations and untr
   const context = contextFor(session, exampleTrace('madd').at(-1))
   const prompt = tutorInstructions(context)
   assert.equal(context.finding, undefined)
-  assert.equal(instructionVersion, '1.3.0')
+  assert.equal(instructionVersion, '1.4.0')
   assert.ok(prompt.includes(instructions))
   assert.ok(prompt.includes('ar-EG'))
   assert.match(prompt, /friendly Egyptian Arabic/)
@@ -545,4 +545,46 @@ test('prepared voice enforces 60s ready, 22s after cue and shared 660s including
   await service.open(live, offer)
   service.close(live.id)
   t.mock.timers.reset()
+})
+
+test('a selected finding starts with a focused explanation and stays in scope on Arabic follow-ups', async (t) => {
+  const { service, send, posts, messages } = await fake(t, fixtureVoice)
+  const current = {
+    ...session,
+    mode: 'live' as const,
+    language: 'ar' as const,
+    from: 6,
+    id: 'private-session-id',
+  }
+  const review = {
+    location: { surah: 1, ayah: 6, word: 2 },
+    previous: true,
+    category: 'اختلاف محتمل في حرف أو حركة',
+    detail: 'يُحتمل أن نبر سمع فتحة بدلًا من كسرة الصاد.',
+    guidance: 'اِكْسِرِ الصَّادَ الْمُشَدَّدَةَ، وَلَا تَفْتَحْهَا.',
+  }
+  await service.open(current, offer, undefined, undefined, review)
+  const config = JSON.parse(JSON.stringify(posts[0])).session
+  assert.deepEqual(config.audio.output.voice, { id: fixtureVoice.id })
+  assert.match(config.instructions, /Modern Standard Arabic/)
+  assert.match(config.instructions, /Never guess/)
+  assert.deepEqual(JSON.parse(config.instructions.split('\n').at(-1)), {
+    language: 'ar',
+    level: 'beginner',
+    tentativeReview: review,
+    actions: ['explain', 'retry'],
+  })
+  assert.doesNotMatch(config.instructions, /private-session-id|Wait for a question|madd|ٱلصِّرَٰطَ/i)
+  assert.match(config.input[0].content[0].text, /Explain the selected possible issue now/)
+  send({ ...reply, delegation: { id: 'opening', target: 'client' } })
+  await t.waitFor(() => assert.equal(messages.length, 1))
+  send({ type: 'session.input_transcript.delta', delta: 'أين الخطأ؟' })
+  send(reply)
+  await t.waitFor(() => assert.equal(messages.length, 2))
+  assert.equal(messages[0].content, messages[1].content)
+  assert.deepEqual(service.status(current.id), { active: true })
+  assert.match(messages[0].content as string, /في المحاولة السابقة، الآية 6، الكلمة 2/)
+  assert.ok(String(messages[0].content).includes(review.guidance))
+  assert.ok(String(messages[0].content).includes(review.detail))
+  service.close(current.id)
 })

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { WebSocket } from 'ws'
 import { z } from 'zod'
 import type { AssessmentEvent, Session } from '../../shared/events.ts'
+import type { TutorReview } from '../../shared/tutor-review.ts'
 import type { CoachVoice } from '../coach-voice.ts'
 import {
   contextFor,
@@ -80,8 +81,8 @@ export class TutorService {
     return { active: !!call, ...(call?.action ? { action: call.action } : {}) }
   }
 
-  open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string) {
-    return this.connect(session, sdp, finding, cue)
+  open(session: Session, sdp: string, finding?: AssessmentEvent, cue?: string, review?: TutorReview) {
+    return this.connect(session, sdp, finding, cue, false, review)
   }
 
   prepare(session: Session, sdp: string) {
@@ -140,6 +141,7 @@ export class TutorService {
     finding?: AssessmentEvent,
     cue?: string,
     prepare = false,
+    review?: TutorReview,
   ) {
     const { id } = session
     const oneShot = prepare || cue !== undefined
@@ -179,7 +181,7 @@ export class TutorService {
       throw new Error('tutor-limit')
     allowance.calls++
     const call: Connection = {
-      context: oneShot ? { session } : contextFor({ ...session }, finding),
+      context: oneShot ? { session } : contextFor({ ...session }, finding, review),
       allowance,
       minimumMs,
       started: Date.now(),
@@ -279,7 +281,9 @@ export class TutorService {
           const { message, action } = runTutorTool(call.context, {
             sessionId: id,
             attemptId: session.attemptId,
-            action: intent(call.transcript),
+            // An opening delegation can arrive before the first transcript.
+            // Only the displayed explanation is safe to repeat without intent.
+            action: intent(call.transcript) ?? (call.context.review ? 'explain' : undefined),
           })
           call.transcript = ''
           call.action = action

@@ -84,13 +84,9 @@ type Candidate = {
   script?: Script
 }
 
-/**
- * Return the earliest active word in reading order. Give one specific cue at
- * a time, even when several letters or rules were flagged on the same word.
- * Consent, safe pause, route closure and playback deduplication are caller-owned.
- */
-function candidate(session: CueSession, events: AssessmentEvent[]): Candidate | undefined {
-  if (session.mode !== 'live') return
+// Apply identical withdrawal, deduplication and priority rules to automatic
+// cues and learner-initiated questions. Each caller checks its own consent.
+export function activeFeedback(session: CueSession, events: AssessmentEvent[]): Candidate[] {
   const active = new Map<string, Candidate>()
   const dismissed = new Set<number>()
   const seen = new Set<string>()
@@ -147,11 +143,13 @@ function candidate(session: CueSession, events: AssessmentEvent[]): Candidate | 
       word,
     })
   }
-  let first: Candidate | undefined
-  for (const item of active.values()) {
-    if (!first || item.word < first.word || (item.word === first.word && item.rank > first.rank))
-      first = item
-  }
+  return [...active.values()].sort((a, b) => a.word - b.word || b.rank - a.rank)
+}
+
+// A dispute blocks the automatic prompt. Never switch to a different issue.
+function candidate(session: CueSession, events: AssessmentEvent[]): Candidate | undefined {
+  if (session.mode !== 'live') return
+  const first = activeFeedback(session, events)[0]
   if (first && !session.disputes?.some((d) => d.seq === first.event.seq)) return first
 }
 

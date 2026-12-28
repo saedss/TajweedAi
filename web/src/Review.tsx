@@ -47,6 +47,7 @@ export function Findings({
   update,
   only,
   preferredSeq,
+  previous,
   filter,
 }: {
   session: Session
@@ -56,11 +57,14 @@ export function Findings({
   update: (data: Session) => void
   only?: 'paused' | 'review'
   preferredSeq?: number
+  previous?: boolean
   filter?: string
 }) {
   const [failed, setFailed] = useState(false)
   const list = findings(events, session).filter(
-    (e) => (only !== 'paused' || e.attemptId === session.attemptId) && (!filter || filter === e.rule),
+    (e) =>
+      (only !== 'paused' || e.attemptId === session.attemptId || (previous && e.seq === preferredSeq)) &&
+      (!filter || filter === e.rule),
   )
   if (preferredSeq !== undefined)
     list.sort((a, b) => Number(b.seq === preferredSeq) - Number(a.seq === preferredSeq))
@@ -114,6 +118,7 @@ export function Findings({
         return (
           <div className="finding" key={e.seq}>
             <strong>
+              {previous && e.seq === preferredSeq && t('المحاولة السابقة · ', 'Previous attempt · ')}
               {name(e.rule, t)} ·{' '}
               <bdi>
                 {surah}:{ayah}

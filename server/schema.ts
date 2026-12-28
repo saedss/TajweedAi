@@ -25,7 +25,12 @@ export const startSchema = z.strictObject({
 })
 const target = z.strictObject({ attemptId })
 const peeks = z.int().nonnegative().max(10000)
-export const parkSchema = target
+const findingSeq = z
+  .int()
+  .positive()
+  .optional()
+  .describe('Select a tentative Nabr review for a separately consented conversation')
+export const parkSchema = target.extend({ findingSeq })
 export const finishSchema = target.extend({ peeks: peeks.optional() })
 export const retrySchema = target.extend({ ayah: coordinate })
 export const disputeSchema = z.strictObject({
@@ -33,6 +38,7 @@ export const disputeSchema = z.strictObject({
   action: z.enum(['flag', 'dismiss']),
 })
 export const tutorSchema = target.extend({
+  findingSeq,
   cueSeq: z
     .int()
     .positive()
@@ -45,7 +51,7 @@ export const tutorSchema = target.extend({
     .literal(true)
     .describe('Permission for an OpenAI voice session for a question or a preauthorized one-way prompt'),
 })
-export const prepareTutorSchema = tutorSchema.omit({ cueSeq: true })
+export const prepareTutorSchema = tutorSchema.omit({ cueSeq: true, findingSeq: true })
 export const speakTutorSchema = target.extend({ cueSeq: z.int().positive() })
 export const attemptSchema = z.strictObject({
   id: attemptId,

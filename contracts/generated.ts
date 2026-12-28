@@ -450,6 +450,8 @@ export interface components {
         Park: {
             /** Format: uuid */
             attemptId: string;
+            /** @description Select a tentative Nabr review for a separately consented conversation */
+            findingSeq?: number;
         };
         Finish: {
             /** Format: uuid */
@@ -464,6 +466,8 @@ export interface components {
         Tutor: {
             /** Format: uuid */
             attemptId: string;
+            /** @description Select a tentative Nabr review for a separately consented conversation */
+            findingSeq?: number;
             /** @description With prior Arabic review consent, speak this pending Nabr event once instead of starting Q&A */
             cueSeq?: number;
             sdp: string;

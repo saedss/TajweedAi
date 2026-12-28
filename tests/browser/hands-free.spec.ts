@@ -123,6 +123,7 @@ for (const mode of ['automatic', 'interrupt', 'withdrawn', 'denied'] as const)
       }
       if (path.endsWith('/retry')) {
         expect(req.postDataJSON()).toEqual({ attemptId, ayah: 6 })
+        attempt.cueSeq = 1
         retried++
         session.attemptId = randomUUID()
         session.attempts.push({
@@ -217,6 +218,13 @@ for (const mode of ['automatic', 'interrupt', 'withdrawn', 'denied'] as const)
       expect(times[2]).toBeLessThan(times[3])
       if (mode === 'automatic') expect(times[3]).toBeLessThan(2000)
       await page.screenshot({ path: info.outputPath('retry.png') })
+      await button('إيقاف مؤقت').click()
+      await expect(page.locator('.finding')).toContainText('المحاولة السابقة')
+      await button('اسأل المرشد الصوتي').click()
+      await expect(page.getByRole('dialog')).toContainText('المحاولة السابقة · آية ٦ · كلمة ٢')
+      await expect(page.getByRole('dialog')).toContainText('كسرة الصاد')
+      await page.screenshot({ path: info.outputPath('previous-finding.png') })
+      await button('العودة للتدريب').click()
     }
     expect(leaked).toBe(0)
     expect(speaks).toBe(mode === 'withdrawn' ? 0 : 1)

@@ -295,7 +295,7 @@ async function fixture(
       request(path + '/tutor/prepared/' + id, undefined, cookie, 'DELETE')
     return { report, cookie, path, attempt, post, speak, stream, close, prepare, prompt, stop }
   }
-  return { request, create, order, opened, active, spoken }
+  return { address, request, create, order, opened, active, spoken }
 }
 
 test('Arabic cues require operator enablement, live mode and per-session opt-in', async (t) => {
@@ -713,4 +713,82 @@ test('slow preparation never blocks finish or logout and a late SDP answer is di
     assert.equal((await pending).statusCode, 503)
     assert.equal(f.spoken.length, 0)
   }
+})
+
+test('question uses the exact parked Nabr finding without automatic cue consent, then stops on dispute', async (t) => {
+  const f = await fixture(t, { enabled: false, nabr: [{ issue: 'letters_mismatch', sirat: true }] })
+  const a = await f.create({ ...start, from: 6, arabicCues: undefined })
+  const { review } = await a.stream()
+  const selection = { ...a.attempt, findingSeq: review.seq }
+  const body = { ...selection, consent: true, sdp: 'offer' }
+  assert.equal((await a.post('park', { ...selection, findingSeq: 1 })).statusCode, 409)
+  assert.equal((await a.post('tutor', body)).statusCode, 409)
+  assert.equal((await a.post('park', selection)).statusCode, 200)
+  assert.equal((await a.post('tutor', { ...body, cueSeq: review.seq })).statusCode, 400)
+  assert.equal((await a.post('tutor', { ...body, guidance: 'user supplied' })).statusCode, 400)
+  assert.equal((await a.post('tutor', { ...body, findingSeq: 1 })).statusCode, 409)
+  assert.equal(f.opened.length, 0)
+  assert.equal((await a.post('tutor', body)).statusCode, 200)
+  const [, , validated, cue, note] = f.opened[0]
+  assert.equal(validated, undefined)
+  assert.equal(cue, undefined)
+  assert.deepEqual(note?.location, { surah: 1, ayah: 6, word: 2 })
+  assert.equal(note?.previous, false)
+  assert.match(note!.detail!, /كسرة الصاد/)
+  assert.match(note!.guidance, /الصَّادَ/)
+  assert.doesNotMatch(
+    JSON.stringify(note),
+    /لايمكن|الصِّرَاطَ|message|speech_like|sessionId|letters_mismatch/,
+  )
+  assert.deepEqual(f.order.slice(-2), ['RESET_TILAWA_SESSION', 'voice'])
+  assert.ok(f.active.has(a.report.id))
+  assert.equal((await a.post('dispute', { seq: review.seq, action: 'flag' })).statusCode, 200)
+  assert.equal(f.active.size, 0)
+  assert.equal((await a.post('tutor', body)).statusCode, 409)
+  assert.equal(f.opened.length, 1)
+})
+
+test('late withdrawal at park invalidates the question instead of substituting a lesson', async (t) => {
+  for (const finalSignal of ['dismiss', 'restart', 'unassessed', 'provider-failure'] as const) {
+    const f = await fixture(t, { finalSignal })
+    const a = await f.create()
+    const { review } = await a.stream()
+    const selection = { ...a.attempt, findingSeq: review.seq }
+    const parked = await a.post('park', selection)
+    assert.ok([200, 409].includes(parked.statusCode))
+    assert.equal((await a.post('tutor', { ...selection, consent: true, sdp: 'offer' })).statusCode, 409)
+    assert.equal(f.opened.length, 0)
+  }
+})
+
+test('a parked hands-free retry can discuss its previous cue until a new review arrives', async (t) => {
+  const f = await fixture(t)
+  const a = await f.create(fast)
+  const { review } = await a.stream()
+  assert.equal((await a.prepare()).statusCode, 200)
+  assert.equal((await a.post('park')).statusCode, 200)
+  assert.equal((await a.prompt()).statusCode, 204)
+  const retry = reportSchema.parse((await a.post('retry', { ...a.attempt, ayah: 7 })).json())
+  const url = a.path + '/stream/' + retry.attemptId
+  const socket = new WebSocket(f.address.replace('http:', 'ws:') + '/api/v1' + url, {
+    headers: { cookie: a.cookie, origin: f.address },
+  })
+  t.after(() => socket.terminate())
+  await once(socket, 'message', { signal: AbortSignal.timeout(4000) })
+  const selection = { attemptId: retry.attemptId, findingSeq: review.seq }
+  assert.equal((await a.prepare({ attemptId: retry.attemptId })).statusCode, 200)
+  assert.equal((await a.post('park', selection)).statusCode, 200)
+  assert.equal(f.active.size, 0)
+  assert.equal((await a.post('tutor', { ...selection, sdp: 'offer', consent: true })).statusCode, 200)
+  assert.equal(f.opened[0][4]?.previous, true)
+  assert.deepEqual(f.opened[0][4]?.location, review.location)
+  const later = reportSchema.parse(
+    (await a.post('retry', { attemptId: retry.attemptId, ayah: 7 })).json(),
+  )
+  const next = await a.stream(later)
+  assert.equal((await a.post('park', { ...selection, attemptId: later.attemptId })).statusCode, 409)
+  assert.equal(
+    (await a.post('park', { findingSeq: next.review.seq, attemptId: later.attemptId })).statusCode,
+    200,
+  )
 })
