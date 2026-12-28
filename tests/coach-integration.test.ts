@@ -1,8 +1,10 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import WebSocket from 'ws'
+import WebSocket, { WebSocketServer } from 'ws'
+import { decode, encode } from '@msgpack/msgpack'
 import { buildApp } from '../server/app.ts'
+import { createNabr } from '../server/providers/nabr.ts'
 import { reportSchema, serverFrameSchema, type Report } from '../server/schema.ts'
 import type { AssessmentFactory, Tutor } from '../server/stream.ts'
 import type { AssessmentEvent } from '../shared/events.ts'
@@ -13,10 +15,117 @@ import { TestStore } from './server.fixture.ts'
 const start = { surah: 1, from: 1, to: 7, mode: 'live', language: 'ar', consent: true, arabicCues: true }
 const offer = { sdp: 'offer', consent: true, cueSeq: 2 }
 type FinalSignal = 'dismiss' | 'restart' | 'unassessed' | 'provider-failure'
+type NabrScenario = {
+  issue: 'letters_mismatch' | 'omission' | 'substitution' | 'tadeef_missed'
+  liveShaddah?: boolean
+  final?: 'extra' | 'restart'
+}
+
+// Use the production adapter, including its MessagePack decoder and correction policy.
+// No frame from the client or provider declares a pause or reaches the last word.
+async function loopbackNabr(
+  t: TestContext,
+  scenarios: NabrScenario[],
+  order: string[],
+): Promise<AssessmentFactory> {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  t.after(() => {
+    for (const socket of server.clients) socket.terminate()
+    server.close()
+  })
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  let index = 0
+  server.on('connection', (socket) => {
+    const scenario = scenarios[index++]
+    assert.ok(scenario, 'unexpected attempt')
+    const id = 'attempt-' + index
+    const target = { chapter: 1, verse: 1, word: 2 }
+    const first = { ...target, word: 1 }
+    function result(request_id: string, changes: object) {
+      socket.send(
+        encode({
+          event: 'TILAWA_RESULT',
+          websocket_id: id,
+          chapter_index: 1,
+          exit_code: 6,
+          searching: false,
+          request_id,
+          confirmed_words: [],
+          pending_words: [],
+          letter_mistakes: [],
+          tajweed_mistakes: [],
+          skipped_words: [],
+          substituted_words: [],
+          ...changes,
+        }),
+      )
+    }
+    socket.on('message', (data, binary) => {
+      assert.ok(binary && Buffer.isBuffer(data))
+      const packet = decode(data) as { method: string; audio?: Uint8Array }
+      order.push(packet.method)
+      if (packet.method === 'START_TILAWA_SESSION') {
+        socket.send(encode({ event: 'TILAWA_SESSION_STARTED', session_id: id, exit_code: 6 }))
+      } else if (packet.method === 'CHECK_TILAWA_AUDIO') {
+        assert.equal(packet.audio?.byteLength, 6444)
+        const { issue } = scenario
+        result('alignment', { confirmed_words: [issue === 'omission' ? first : target] })
+        const grade =
+          issue === 'omission'
+            ? { skipped_words: [target] }
+            : issue === 'substitution'
+              ? { substituted_words: [target] }
+              : {
+                  letter_mistakes: [
+                    { ...target, letter: 1, error_code: issue, message: 'untrusted provider text' },
+                  ],
+                }
+        result('grade', grade)
+        result('repeat', grade)
+        if (scenario.liveShaddah)
+          result('specific', {
+            letter_mistakes: [{ ...target, letter: 1, error_code: 'tadeef_missed' }],
+          })
+      } else {
+        assert.equal(packet.method, 'RESET_TILAWA_SESSION')
+        if (scenario.final) {
+          const restart = scenario.final === 'restart'
+          result('final', {
+            confirmed_words: restart ? [first] : [],
+            letter_mistakes: [{ ...(restart ? first : target), letter: 1, error_code: 'tadeef_missed' }],
+          })
+        }
+        socket.send(encode({ event: 'TILAWA_SESSION_ENDED', session_id: id }))
+      }
+    })
+  })
+  return (session, handlers) =>
+    createNabr(
+      session,
+      { ...handlers, apiKey: 'fixture-only', privacyConfirmed: true },
+      () => new WebSocket('ws://127.0.0.1:' + address.port),
+    )
+}
+
+function checkSpokenPrompt(text: string | undefined): asserts text is string {
+  assert.ok(text && text.length <= 100)
+  const unmarked = text.replace(/\p{M}/gu, '')
+  assert.doesNotMatch(
+    unmarked,
+    /[a-zA-Z]|\p{N}|نبر|(?:الآية|الكلمة) (?:رقم|الأولى|التانية|الثانية|التاسعة|السابعة)/u,
+  )
+}
 
 async function fixture(
   t: TestContext,
-  options: { enabled?: boolean; finalSignal?: FinalSignal; naturalEnd?: boolean } = {},
+  options: {
+    enabled?: boolean
+    finalSignal?: FinalSignal
+    naturalEnd?: boolean
+    nabr?: NabrScenario[]
+  } = {},
 ) {
   const store = new TestStore()
   const order: string[] = []
@@ -101,7 +210,7 @@ async function fixture(
   const app = await buildApp({
     experimentalCues: options.enabled ?? true,
     store,
-    assessment,
+    assessment: options.nabr ? await loopbackNabr(t, options.nabr, order) : assessment,
     tutor,
     privacyConfirmed: true,
     staticRoot: false,
@@ -146,13 +255,13 @@ async function fixture(
       assert.equal(frames[0]?.type, 'ready')
       const frame = Buffer.alloc(6448)
       frame.writeUInt32BE(1)
-      Buffer.from(wav([new Int16Array(3200)])).copy(frame, 4)
+      Buffer.from(wav([new Int16Array(3200).fill(256)])).copy(frame, 4)
       socket.send(frame)
       while (frames.length < 3) await once(socket, 'message', { signal })
       const cue = frames[2]
       assert.ok(cue.type === 'event' && cue.event.decision === 'review')
       assert.equal(cue.event.seq, current.lastSeq + 2)
-      return { socket, frames }
+      return { socket, frames, review: cue.event }
     }
     return { report, cookie, path, attempt, post, speak, stream, close }
   }
@@ -224,7 +333,8 @@ test('the grader releases before Arabic voice, and only the exact server finding
   assert.equal(sdp, 'offer')
   assert.equal(finding, undefined)
   assert.equal(cue, arabicCue(report, report.events)?.text)
-  assert.match(cue!, /الألف بعد الضاد/)
+  checkSpokenPrompt(cue)
+  assert.match(cue, /مد/)
   assert.equal((await a.close()).statusCode, 204)
   assert.equal((await a.speak()).statusCode, 409)
   const finished = reportSchema.parse((await a.post('finish')).json())
@@ -290,4 +400,127 @@ test('a failed tutor negotiation uses its one-shot reservation and still allows 
   assert.equal(f.opened.length, 1)
   assert.equal(f.active.size, 0)
   assert.equal((await a.post('finish')).statusCode, 200)
+})
+
+test('a mid-ayah letter mismatch, shaddah, omission and substitution each permit one Egyptian cue on fresh attempts', async (t) => {
+  const scenarios: NabrScenario[] = [
+    { issue: 'letters_mismatch' },
+    { issue: 'tadeef_missed' },
+    { issue: 'omission' },
+    { issue: 'substitution' },
+  ]
+  const f = await fixture(t, { nabr: scenarios })
+  const a = await f.create({ ...start, language: 'ar-EG' })
+  let current = a.report
+  for (const [index, { issue }] of scenarios.entries()) {
+    const { attemptId } = current
+    const { review, frames } = await a.stream(current)
+    assert.deepEqual(review.location, { surah: 1, ayah: 1, word: 2 })
+    assert.equal(review.evidence.code, issue)
+    assert.equal(review.pause, 'unknown')
+    assert.equal(review.reason, 'unvalidated')
+    assert.equal(review.attemptId, attemptId)
+    const cue = arabicCue(current, [review])
+    assert.ok(cue)
+    assert.equal(cue.seq, review.seq)
+    assert.deepEqual(cue.location, review.location)
+    assert.equal(f.opened.length, index)
+    assert.deepEqual(f.order.slice(-2), ['START_TILAWA_SESSION', 'CHECK_TILAWA_AUDIO'])
+    // No manual boundary, silence packet, later word or end-of-ayah signal is required.
+    const parked = reportSchema.parse((await a.post('park', { attemptId })).json())
+    assert.equal(parked.attempts.at(-1)?.durationMs, 200)
+    assert.equal(parked.events.filter((e) => e.attemptId === attemptId).length, 1)
+    assert.equal(frames.length, 3)
+    assert.equal(f.order.at(-1), 'RESET_TILAWA_SESSION')
+    assert.equal(arabicCue(parked, parked.events)?.seq, cue.seq)
+    if (index === 1) {
+      assert.equal((await a.speak({ attemptId, cueSeq: current.lastSeq })).statusCode, 409)
+    }
+    assert.equal((await a.speak({ attemptId, cueSeq: cue.seq })).statusCode, 200)
+    assert.equal(f.opened.length, index + 1)
+    const [context, , evidence, text] = f.opened[index]
+    assert.equal(context.attemptId, attemptId)
+    assert.equal(context.language, 'ar-EG')
+    assert.equal(evidence, undefined)
+    checkSpokenPrompt(text)
+    assert.equal(text, cue.text)
+    if (issue === 'letters_mismatch') assert.match(text, /حرف|تشكيل/)
+    assert.equal((await a.close()).statusCode, 204)
+    if (index === 0) assert.equal((await a.speak({ attemptId, cueSeq: cue.seq })).statusCode, 409)
+    if (index + 1 < scenarios.length) {
+      current = reportSchema.parse((await a.post('retry', { attemptId, ayah: 1 })).json())
+      assert.equal(current.attempts.at(-1)?.previousId, attemptId)
+      assert.equal(arabicCue(current, current.events), undefined)
+      if (index === 1) assert.equal((await a.speak({ attemptId, cueSeq: cue.seq })).statusCode, 409)
+    }
+  }
+  const finished = reportSchema.parse((await a.post('finish', { attemptId: current.attemptId })).json())
+  assert.deepEqual(
+    finished.attempts.map((a) => a.cueSeq),
+    [2, 4, 6, 8],
+  )
+})
+
+test('more specific live evidence before parking supersedes the original offer without speaking twice', async (t) => {
+  const f = await fixture(t, { nabr: [{ issue: 'letters_mismatch', liveShaddah: true }] })
+  const a = await f.create()
+  const { socket, frames, review } = await a.stream()
+  if (frames.length < 4) await once(socket, 'message', { signal: AbortSignal.timeout(4000) })
+  const initial = arabicCue(a.report, [review])
+  assert.ok(initial)
+  const parked = reportSchema.parse((await a.post('park')).json())
+  const updated = arabicCue(parked, parked.events)
+  assert.ok(updated)
+  assert.equal(parked.events[1].rule, 'shaddah')
+  assert.equal(updated.seq, parked.events[1].seq)
+  assert.equal((await a.speak({ cueSeq: initial.seq })).statusCode, 409)
+  assert.equal((await a.speak({ cueSeq: updated.seq })).statusCode, 200)
+  assert.equal(f.opened.length, 1)
+  assert.equal(f.opened[0][3], updated.text)
+  assert.notEqual(updated.text, initial.text)
+})
+
+test('final-only Nabr findings never replace live speech or revive a restarted opening', async (t) => {
+  for (const final of ['extra', 'restart'] as const) {
+    const f = await fixture(t, { nabr: [{ issue: 'letters_mismatch', final }] })
+    const a = await f.create()
+    const { review, frames } = await a.stream()
+    const initial = arabicCue(a.report, [review])
+    assert.ok(initial)
+    const parked = reportSchema.parse((await a.post('park')).json())
+    const late = parked.events.at(-1)!
+    assert.equal(late.evidence.code, 'tadeef_missed')
+    assert.equal(late.decision, 'report')
+    assert.equal(late.reason, 'report-only')
+    assert.equal(frames.length, 3)
+    assert.equal((await a.speak({ cueSeq: late.seq })).statusCode, 409)
+    if (final === 'restart') {
+      assert.equal(parked.events[0].decision, 'ignore')
+      assert.equal(arabicCue(parked, parked.events), undefined)
+      assert.equal((await a.speak({ cueSeq: initial.seq })).statusCode, 409)
+      assert.equal(f.opened.length, 0)
+    } else {
+      assert.deepEqual(arabicCue(parked, parked.events), initial)
+      assert.equal((await a.speak({ cueSeq: initial.seq })).statusCode, 200)
+      assert.equal(f.opened[0][3], initial.text)
+    }
+  }
+})
+
+test('disputes block the omitted word before a pending tutor offer can use it', async (t) => {
+  for (const action of ['flag', 'dismiss']) {
+    const f = await fixture(t, { nabr: [{ issue: 'omission' }] })
+    const a = await f.create()
+    const { review } = await a.stream()
+    assert.equal(review.rule, 'omission')
+    assert.ok(arabicCue(a.report, [review]))
+    const [disputed, parked] = await Promise.all([
+      a.post('dispute', { seq: review.seq, action }),
+      a.post('park'),
+    ])
+    assert.equal(disputed.statusCode, 200)
+    assert.equal(parked.statusCode, 200)
+    assert.equal((await a.speak({ cueSeq: review.seq })).statusCode, 409)
+    assert.equal(f.opened.length, 0)
+  }
 })

@@ -97,8 +97,8 @@ export const modeInfo = {
     'Mark each ayah boundary to listen back and review.',
   ],
   live: [
-    'اقرأ وتوقّف قليلًا عند نهاية كل آية. الإرشاد الصوتي التجريبي اختياري عند توفّره.',
-    'Pause briefly at each ayah ending. Experimental voice tips are optional when available.',
+    'اختَر التصحيح الفوري لو عايز إرشاد بالمصري أثناء التلاوة، لما يكون متاح.',
+    'Opt into immediate Egyptian Arabic guidance during recitation when available.',
   ],
   exam: [
     'لا تلميحات حتى الإنهاء. تُسجّل كل نظرة إلى النص المخفي.',

@@ -30,7 +30,7 @@ import '@fontsource-variable/dm-sans'
 import '@fontsource/amiri/arabic-700.css'
 import './style.css'
 import { api, type Capabilities } from '../../contracts/client.ts'
-import { surahs } from '../../shared/content.ts'
+import { getWords, surahs } from '../../shared/content.ts'
 import { getLesson, lessons } from '../../shared/lessons.ts'
 import {
   brand,
@@ -256,6 +256,13 @@ function App() {
   const currentEvent = r.events
     .filter((e) => e.attemptId === r.session?.attemptId && e.observation === 'aligned')
     .at(-1)
+  const cue = !exam && (phase === 'coaching' || phase === 'paused') ? r.cue : undefined
+  const target = cue?.location
+  useLayoutEffect(() => {
+    if (cue) {
+      document.querySelector('.voice-feedback')?.scrollIntoView({ block: 'center' })
+    }
+  }, [phase, cue])
   const review = !!r.session && !exam && ['paused', 'boundary'].includes(phase)
   const currentIssue = review
     ? findings(r.events, r.session!).find((e) => e.attemptId === r.session!.attemptId)
@@ -263,6 +270,8 @@ function App() {
   const updateSession = (data: NonNullable<typeof r.session>) => {
     if (r.session?.attemptId !== data.attemptId || (r.session.finishedAt && !data.finishedAt)) return
     r.session = data
+    if (r.cue && data.disputes.some((d) => d.seq === r.cue?.seq && d.action === 'dismiss'))
+      r.cue = undefined
     set((v) => ({ ...v }))
   }
   const sizeControl = (
@@ -470,6 +479,7 @@ function App() {
           peek={see}
           marked={!!mark}
           onMark={!exam ? toggleMark : undefined}
+          scrollToFocus={!cue}
           focus={!exam ? (r.cue?.location ?? currentIssue?.location ?? lesson) : undefined}
           track={!exam && phase === 'recording' ? currentEvent?.location : undefined}
         />
@@ -528,33 +538,44 @@ function App() {
           </div>
         ) : (
           <>
-            {r.cue && !exam && ['coaching', 'paused'].includes(phase) && (
-              <aside className="voice-feedback" role="status">
-                <strong>
-                  {r.cue.status === 'checking'
-                    ? t('توقّف الميكروفون · جارٍ التحقّق من الملاحظة…', 'Mic off · checking Nabr feedback…')
-                    : r.cue.status === 'connecting'
+            {cue && target && (
+              <aside className="voice-feedback" role="status" aria-atomic="true">
+                <div className="cue-location">
+                  <span>
+                    {t('آية', 'Ayah')} {num(target.ayah)} · {t('كلمة', 'Word')} {num(target.word)}
+                  </span>
+                  {!hidden && (
+                    <bdi className="target" lang="ar" dir="rtl">
+                      {getWords(target.surah, target.ayah)[target.word - 1]}
+                    </bdi>
+                  )}
+                </div>
+                <p lang="ar-EG" dir="rtl">
+                  {cue.text}
+                </p>
+                <small>
+                  {cue.status === 'checking'
+                    ? t(
+                        'الميكروفون مقفول · بنراجع الملاحظة مع نَبْر…',
+                        'Mic off · checking Nabr feedback…',
+                      )
+                    : cue.status === 'connecting'
                       ? t(
-                          'توقّف الميكروفون · يُحضّر GPT-Live الإرشاد…',
-                          'Mic off · GPT-Live is preparing the tip…',
+                          'الميكروفون مقفول · يُمنى بتحضّر الملاحظة…',
+                          'Mic off · Yomna is preparing the tip…',
                         )
-                      : r.cue.status === 'speaking'
-                        ? t('إرشاد صوتي من GPT-Live · الميكروفون مغلق', 'GPT-Live speaking · mic off')
-                        : r.cue.status === 'error'
+                      : cue.status === 'speaking'
+                        ? t('يُمنى بتتكلم · الميكروفون مقفول', 'Yomna speaking · mic off')
+                        : cue.status === 'error'
                           ? t(
-                              'تعذّر تشغيل الإرشاد الصوتي. يمكنك قراءة الملاحظة.',
-                              'Voice unavailable. Read the tip below.',
+                              'الصوت مش متاح. اقرأ الملاحظة وجرّب تاني.',
+                              'Voice unavailable. Read the tip and try again.',
                             )
                           : t(
-                              'ملاحظة مبدئية · يمكنك إعادة الآية الآن',
-                              'Tentative feedback · you can repeat the ayah now',
+                              'ملاحظة مبدئية · دوس «أعد الآية» وجرّب تاني',
+                              'Tentative feedback · tap Repeat ayah to try again',
                             )}
-                </strong>
-                {r.cue.status !== 'checking' && (
-                  <p lang="ar" dir="rtl">
-                    {r.cue.text}
-                  </p>
-                )}
+                </small>
               </aside>
             )}
             {['paused', 'boundary'].includes(phase) && !exam && (
@@ -565,6 +586,7 @@ function App() {
                     session={r.session}
                     events={r.events}
                     only="paused"
+                    preferredSeq={cue?.seq}
                     update={updateSession}
                     drill={(_, n) => p.resume(true, n)}
                   />
@@ -780,7 +802,7 @@ function App() {
               {remote && cap?.arabicCues && s.mode === 'live' && (
                 <>
                   <label className="setting cue-consent">
-                    {t('تصحيح صوتي بالعربية', 'Arabic voice corrections')}
+                    {t('تصحيح فوري بالمصري', 'Immediate Egyptian Arabic voice corrections')}
                     <input
                       type="checkbox"
                       checked={arabicCues}
@@ -789,8 +811,8 @@ function App() {
                   </label>
                   <small>
                     {t(
-                      'تجريبي · بعد سكون في نهاية الآية يتوقف الميكروفون، ويُرسل الإرشاد إلى GPT-Live دون صوت تلاوتك. قد يخطئ التقييم وتُحتسب رسوم على المكالمات. حتى ثلاث مكالمات صوتية في الجلسة.',
-                      'Experimental · At a quiet ayah ending, the mic stops. GPT-Live receives a short tip without your recitation audio. Findings can be wrong. Up to three voice calls per session, which may incur charges.',
+                      'أول ما نَبْر يلاحظ مشكلة، حتى في نصّ الآية، الميكروفون هيقف وهتسمع تنبيه خفيف. يُمنى، صوت بالذكاء الاصطناعي من GPT-Live، هتشرح لك بالمصري. بنبعت لها الملاحظة بس من غير صوتك. التقييم تجريبي وممكن يغلط. لحد ٣٠ مكالمة تصحيح في الجلسة، وقد تُطبّق رسوم.',
+                      'When Nabr flags a possible issue, even mid-ayah, the mic stops and a soft tap sounds. Yomna, a GPT-Live AI voice, explains in Egyptian Arabic. Only the tip goes to GPT-Live. Experimental findings can be wrong. Up to 30 correction calls per session may incur charges.',
                     )}
                   </small>
                 </>

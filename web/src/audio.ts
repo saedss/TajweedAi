@@ -106,6 +106,44 @@ export class Microphone implements Capture {
   }
 }
 
+// A single quiet tap makes the pause audible even on a slow network. It
+// never uses a microphone, a speech service or the recitation replay path.
+export function signalPause() {
+  let ctx: AudioContext | undefined
+  let timeout: number | undefined
+  const stop = () => {
+    clearTimeout(timeout)
+    const current = ctx
+    ctx = undefined
+    if (current) void current.close().catch(() => {})
+  }
+  try {
+    const audio = (ctx = new AudioContext({ latencyHint: 'interactive' }))
+    timeout = window.setTimeout(stop, 480)
+    void audio
+      .resume()
+      .then(() => {
+        if (ctx !== audio) return
+        const source = audio.createOscillator()
+        const volume = audio.createGain()
+        const at = audio.currentTime
+        source.frequency.setValueAtTime(720, at)
+        source.frequency.exponentialRampToValueAtTime(460, at + 0.1)
+        volume.gain.setValueAtTime(0, at)
+        volume.gain.linearRampToValueAtTime(0.085, at + 0.007)
+        volume.gain.exponentialRampToValueAtTime(0.0001, at + 0.14)
+        source.connect(volume).connect(audio.destination)
+        source.onended = stop
+        source.start(at)
+        source.stop(at + 0.15)
+      })
+      .catch(stop)
+  } catch {
+    stop()
+  }
+  return stop
+}
+
 export function level(block: Int16Array) {
   const rms = Math.sqrt(block.reduce((n, s) => n + s * s, 0) / block.length) / 32768
   return Math.min(1, Math.max(0, (20 * Math.log10(rms) + 58) / 49))

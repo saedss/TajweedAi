@@ -46,6 +46,7 @@ export function Findings({
   drill,
   update,
   only,
+  preferredSeq,
   filter,
 }: {
   session: Session
@@ -54,12 +55,15 @@ export function Findings({
   drill: Drill
   update: (data: Session) => void
   only?: 'paused' | 'review'
+  preferredSeq?: number
   filter?: string
 }) {
   const [failed, setFailed] = useState(false)
   const list = findings(events, session).filter(
     (e) => (only !== 'paused' || e.attemptId === session.attemptId) && (!filter || filter === e.rule),
   )
+  if (preferredSeq !== undefined)
+    list.sort((a, b) => Number(b.seq === preferredSeq) - Number(a.seq === preferredSeq))
   const assessed = events.filter((e) => e.observation === 'assessed')
   const gap =
     events.some((e) => e.observation === 'unassessed') ||

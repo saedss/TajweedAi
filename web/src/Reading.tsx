@@ -15,6 +15,7 @@ export function Reading({
   hidden,
   peek,
   focus,
+  scrollToFocus = true,
   track,
   exam,
   solo = false,
@@ -28,6 +29,7 @@ export function Reading({
   hidden: boolean
   peek: () => void
   focus?: Location
+  scrollToFocus?: boolean
   track?: Location
   exam: boolean
   solo?: boolean
@@ -40,9 +42,9 @@ export function Reading({
     else lines.push([n])
   }
   useEffect(() => {
-    if (!hidden && focus)
+    if (scrollToFocus && !hidden && focus)
       document.getElementById(solo ? 'example-word' : 'focus-word')?.scrollIntoView({ block: 'nearest' })
-  }, [focus?.surah, focus?.ayah, focus?.word, hidden])
+  }, [focus?.surah, focus?.ayah, focus?.word, hidden, scrollToFocus])
   return (
     <section
       className={'reader' + (solo ? ' solo' : '')}

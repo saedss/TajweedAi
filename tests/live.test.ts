@@ -211,9 +211,9 @@ test('server idle timer closes even if the browser is still connected', async (t
   t.mock.timers.reset()
 })
 
-test('one-shot Arabic Live session uses a developer opening with no Q&A context, grading or delegated actions', async (t) => {
+test('Egyptian cues select Yomna and start verbatim with no Q&A context, grading or delegated actions', async (t) => {
   const { service, posts, messages, send } = await fake(t)
-  const text = 'ملاحظة مبدئية من نَبْر. راجع موضع المدّ.'
+  const text = 'جرّب تاني على مهلك وخلّي بالك من المدّ.'
   const live = { ...session, mode: 'live' as const }
   for (const mode of ['exam', 'ayah', 'learn'] as const) {
     await assert.rejects(service.open({ ...live, mode }, offer, undefined, text))
@@ -225,10 +225,16 @@ test('one-shot Arabic Live session uses a developer opening with no Q&A context,
   assert.deepEqual(await service.open(live, offer, exampleTrace('madd').at(-1), text), { sdp: 'answer' })
   assert.equal(posts.length, 1)
   const config = JSON.parse(JSON.stringify(posts[0])).session
+  assert.deepEqual(config.audio, { output: { voice: 'yomna' } })
+  assert.equal(config.speech_eagerness, 'high')
+  assert.match(config.instructions, /plain Egyptian Arabic/)
+  assert.match(config.instructions, /woman around 50/)
+  assert.match(config.instructions, /verbatim once/)
+  assert.match(config.instructions, /Do not paraphrase/)
   assert.equal(config.input[0].type, 'message')
   assert.equal(config.input[0].role, 'developer')
   assert.equal(config.input[0].content[0].type, 'input_text')
-  assert.match(config.input[0].content[0].text, /immediately in Arabic/)
+  assert.match(config.input[0].content[0].text, /immediately in Egyptian Arabic/)
   assert.ok(config.input[0].content[0].text.endsWith(JSON.stringify(text)))
   assert.ok(!JSON.stringify(config).includes('madd-lazim'))
   assert.match(config.instructions, /Never assess/)
@@ -242,4 +248,51 @@ test('one-shot Arabic Live session uses a developer opening with no Q&A context,
   await t.waitFor(() => assert.equal(messages.length, 1))
   assert.equal(messages[0].type, 'session.close')
   assert.deepEqual(service.status(session.id), { active: false })
+})
+
+test('all 30 attempts can request a cue independently of the three manual starts', async (t) => {
+  const { service, posts } = await fake(t)
+  const live = { ...session, mode: 'live' as const }
+  const text = 'جرّب تاني على مهلك.'
+  for (let i = 0; i < 30; i++) {
+    const attempt = { ...live, attemptId: 'attempt-' + i }
+    await service.open(attempt, offer, undefined, text)
+    service.close(live.id)
+    if (i < 3) {
+      await service.open(attempt, offer)
+      service.close(live.id)
+    } else if (i === 3) {
+      await assert.rejects(service.open(attempt, offer), { message: 'tutor-limit' })
+    }
+  }
+  await assert.rejects(service.open(live, offer, undefined, text), { message: 'tutor-limit' })
+  assert.equal(posts.length, 33)
+})
+
+test('a cue stops at 22 seconds and cannot consume the 180-second question budget', async (t) => {
+  const { service } = await fake(t)
+  const live = { ...session, mode: 'live' as const }
+  const text = 'جرّب تاني على مهلك.'
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  await service.open(live, offer, undefined, text)
+  t.mock.timers.tick(21_999)
+  assert.ok(service.active(live.id))
+  t.mock.timers.tick(1)
+  assert.equal(service.active(live.id), false)
+  // Advance wall time without firing the separate silence timer.
+  for (let i = 0; i < 2; i++) {
+    await service.open(live, offer)
+    t.mock.timers.setTime(Date.now() + 80_000)
+    service.close(live.id)
+  }
+  // The 22 seconds of cue time do not reduce the remaining 20 seconds.
+  await service.open(live, offer)
+  t.mock.timers.tick(19_999)
+  assert.ok(service.active(live.id))
+  t.mock.timers.tick(1)
+  assert.equal(service.active(live.id), false)
+  await assert.rejects(service.open(live, offer), { message: 'tutor-limit' })
+  await service.open({ ...live, attemptId: 'another' }, offer, undefined, text)
+  service.close(live.id)
+  t.mock.timers.reset()
 })

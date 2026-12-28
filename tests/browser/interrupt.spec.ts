@@ -5,213 +5,265 @@ import { installVoicePeer } from './voice-fixture.ts'
 
 declare global {
   interface Window {
-    fakeInput: { tracks: MediaStreamTrack[]; levels: GainNode[] }
+    fakeInput: { tracks: MediaStreamTrack[]; taps: number; tappedWithLiveMic: boolean }
   }
 }
 
-test('live Arabic review waits for quiet, closes Nabr, speaks once, and cancels on retry', async ({
-  page,
-}) => {
-  const startedAt = new Date().toISOString()
-  const attemptId = randomUUID()
-  const session: Session = {
-    id: randomUUID(),
-    attemptId,
-    surah: 1,
-    from: 1,
-    to: 7,
-    mode: 'live',
-    consent: true,
-    language: 'en',
-    arabicCues: true,
-    durationMs: 0,
-    startedAt,
-    finishedAt: null,
-    lastSeq: 0,
-    peeks: 0,
-    events: [],
-    disputes: [],
-    attempts: [{ id: attemptId, previousId: null, from: 1, startedAt, durationMs: 0, status: 'new' }],
-  }
-  const caption =
-    'ملاحظة مبدئية من نَبْر في الكلمة الرابعة من الآية الأولى. راجع المدّ. جرّب إتمام صوت المدّ بما يناسب سرعة تلاوتك.'
-  const button = (name: string) => page.getByRole('button', { name, exact: true })
-  const tracks = () => page.evaluate(() => window.fakeInput.tracks.map((track) => track.readyState))
-  const quiet = () =>
-    page.evaluate(() => {
-      window.fakeInput.levels.at(-1)!.gain.value = 0
-    })
-  const played = () => page.evaluate(() => window.cueTest.played)
-  let calls = 0,
-    closed = 0,
-    parked = 0,
-    retried = 0,
-    frames = 0,
-    unexpected = 0
-  await page.route('**/api/v1/**', async (route) => {
-    const req = route.request()
-    const path = new URL(req.url()).pathname
-    const attempt = session.attempts.at(-1)!
-    if (path.endsWith('/capabilities'))
-      return route.fulfill({
-        json: {
-          connected: true,
-          tutor: true,
-          arabicCues: true,
-          rules: ['madd'],
-          reasons: [],
-          interruptible: [],
-        },
-      })
-    if (path.endsWith('/sessions') && req.method() === 'POST') {
-      expect(req.postDataJSON()).toMatchObject({
-        consent: true,
-        arabicCues: true,
-        mode: 'live',
+for (const kind of ['letter', 'tajweed'] as const)
+  test(
+    'immediate Egyptian correction during continuous recitation, then cancel on retry (' + kind + ')',
+    async ({ page }, testInfo) => {
+      const arabic = kind === 'tajweed'
+      if (arabic) await page.setViewportSize({ width: 390, height: 844 })
+      const lang = (ar: string, en: string) => (arabic ? ar : en)
+
+      const startedAt = new Date().toISOString()
+      const attemptId = randomUUID()
+      const session: Session = {
+        id: randomUUID(),
+        attemptId,
         surah: 1,
         from: 1,
-      })
-    }
-    if (path.endsWith('/park')) {
-      expect(req.postDataJSON()).toEqual({ attemptId: attempt.id })
-      expect(await tracks()).toEqual(session.attempts.map(() => 'ended'))
-      parked++
-      attempt.status = 'ended'
-    }
-    if (path.endsWith('/tutor')) {
-      if (req.method() === 'POST') {
-        expect(attempt.status).toBe('ended')
-        expect(req.postDataJSON()).toEqual({
-          consent: true,
-          attemptId: attempt.id,
-          cueSeq: session.events.at(-1)!.seq,
-          sdp: 'fake-offer',
-        })
-        expect(await tracks()).toEqual(session.attempts.map(() => 'ended'))
-        calls++
-        return route.fulfill({ json: { sdp: 'fake-answer' } })
-      }
-      if (req.method() === 'DELETE') {
-        closed++
-        return route.fulfill({ status: 204 })
-      }
-      return route.fulfill({ json: { active: true } })
-    }
-    if (path.endsWith('/retry')) {
-      expect(req.postDataJSON()).toEqual({ attemptId, ayah: 1 })
-      retried++
-      session.attemptId = randomUUID()
-      session.attempts.push({
-        id: session.attemptId,
-        previousId: attemptId,
-        from: 1,
-        startedAt,
+        to: 7,
+        mode: 'live',
+        consent: true,
+        language: 'en',
+        arabicCues: true,
         durationMs: 0,
-        status: 'new',
-      })
-    }
-    if (path.endsWith('/finish')) session.finishedAt = new Date().toISOString()
-    if (req.method() === 'POST') return route.fulfill({ json: session })
-    return route.fulfill({ json: [] })
-  })
-  await page.routeWebSocket('**/api/v1/sessions/*/stream/*', (ws) => {
-    const attempt = session.attempts.at(-1)!
-    attempt.status = 'streaming'
-    let count = 0
-    ws.onMessage((message) => {
-      if (typeof message === 'string') return
-      if (attempt.status !== 'streaming') unexpected++
-      frames++
-      count++
-      attempt.durationMs += 200
-      session.durationMs += 200
-      if (count !== 2 && count !== 3) return
-      const aligned = count === 2
-      const event: Observation = {
-        v: 1,
-        sessionId: session.id,
-        attemptId: attempt.id,
-        seq: ++session.lastSeq,
-        timeMs: attempt.durationMs,
-        provider: 'nabr',
-        version: 'v2',
-        location: { surah: 1, ayah: 1, word: 4 },
-        pause: 'unknown',
-        observation: aligned ? 'aligned' : 'finding',
-        decision: aligned ? 'track' : 'review',
-        reason: aligned ? 'position-only' : 'unvalidated',
-        evidence: { code: aligned ? 'confirmed' : 'madd_missed_02' },
-        ...(aligned ? {} : { rule: 'madd' }),
+        startedAt,
+        finishedAt: null,
+        lastSeq: 0,
+        peeks: 0,
+        events: [],
+        disputes: [],
+        attempts: [
+          { id: attemptId, previousId: null, from: 1, startedAt, durationMs: 0, status: 'new' },
+        ],
       }
-      if (!aligned) session.events.push(event)
-      ws.send(JSON.stringify({ type: 'event', event }))
-    })
-    ws.send(JSON.stringify({ type: 'ready', attemptId: attempt.id }))
-  })
-  await page.addInitScript(installVoicePeer, caption)
-  await page.addInitScript(() => {
-    window.fakeInput = { tracks: [], levels: [] }
-    Object.defineProperty(MediaDevices.prototype, 'getUserMedia', {
-      value: async () => {
-        const ctx = new AudioContext()
-        const source = ctx.createOscillator()
-        const level = ctx.createGain()
-        const dest = ctx.createMediaStreamDestination()
-        source.connect(level).connect(dest)
-        level.gain.value = 0.15
-        source.start()
-        await ctx.resume()
-        window.fakeInput.tracks.push(...dest.stream.getTracks())
-        window.fakeInput.levels.push(level)
-        return dest.stream
-      },
-    })
-  })
-  await page.goto('/#live')
-  await page.locator('.language').click()
-  await button('Start reciting').click()
-  await page.getByRole('checkbox', { name: /Nabr/ }).check()
-  const optIn = page.getByRole('checkbox', { name: /Arabic voice corrections/i })
-  await expect(optIn).not.toBeChecked()
-  await optIn.check()
-  await button('Agree and start').click()
+      const caption =
+        kind === 'letter'
+          ? 'يمكن حرف أو حركة اتغيّر. راجع الحروف والتشكيل وجرّب تاني.'
+          : 'يمكن التفخيم زاد هنا. جرّب ترقّق الحرف شوية.'
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const tracks = () => page.evaluate(() => window.fakeInput.tracks.map((track) => track.readyState))
+      const played = () => page.evaluate(() => window.cueTest.played)
+      let calls = 0,
+        closed = 0,
+        parked = 0,
+        retried = 0,
+        frames = 0,
+        unexpected = 0
+      await page.route('**/api/v1/**', async (route) => {
+        const req = route.request()
+        const path = new URL(req.url()).pathname
+        const attempt = session.attempts.at(-1)!
+        if (path.endsWith('/capabilities'))
+          return route.fulfill({
+            json: {
+              connected: true,
+              tutor: true,
+              arabicCues: true,
+              rules: ['madd'],
+              reasons: [],
+              interruptible: [],
+            },
+          })
+        if (path.endsWith('/sessions') && req.method() === 'POST') {
+          expect(req.postDataJSON()).toMatchObject({
+            consent: true,
+            arabicCues: true,
+            mode: 'live',
+            surah: 1,
+            from: 1,
+          })
+        }
+        if (path.endsWith('/park')) {
+          expect(req.postDataJSON()).toEqual({ attemptId: attempt.id })
+          expect(await tracks()).toEqual(session.attempts.map(() => 'ended'))
+          parked++
+          attempt.status = 'ended'
+        }
+        if (path.endsWith('/tutor')) {
+          if (req.method() === 'POST') {
+            expect(attempt.status).toBe('ended')
+            expect(req.postDataJSON()).toEqual({
+              consent: true,
+              attemptId: attempt.id,
+              cueSeq: session.events.at(-1)!.seq,
+              sdp: 'fake-offer',
+            })
+            expect(await tracks()).toEqual(session.attempts.map(() => 'ended'))
+            calls++
+            return route.fulfill({ json: { sdp: 'fake-answer' } })
+          }
+          if (req.method() === 'DELETE') {
+            closed++
+            return route.fulfill({ status: 204 })
+          }
+          return route.fulfill({ json: { active: true } })
+        }
+        if (path.endsWith('/retry')) {
+          expect(req.postDataJSON()).toEqual({ attemptId, ayah: 1 })
+          retried++
+          session.attemptId = randomUUID()
+          session.attempts.push({
+            id: session.attemptId,
+            previousId: attemptId,
+            from: 1,
+            startedAt,
+            durationMs: 0,
+            status: 'new',
+          })
+        }
+        if (path.endsWith('/finish')) session.finishedAt = new Date().toISOString()
+        if (req.method() === 'POST') return route.fulfill({ json: session })
+        return route.fulfill({ json: [] })
+      })
+      await page.routeWebSocket('**/api/v1/sessions/*/stream/*', (ws) => {
+        const attempt = session.attempts.at(-1)!
+        attempt.status = 'streaming'
+        let count = 0
+        ws.onMessage((message) => {
+          if (typeof message === 'string') return
+          if (attempt.status !== 'streaming') unexpected++
+          frames++
+          count++
+          attempt.durationMs += 200
+          session.durationMs += 200
+          if (count !== 2 && count !== 3 && count !== 6) return
+          const aligned = count === 2
+          const event: Observation = {
+            v: 1,
+            sessionId: session.id,
+            attemptId: attempt.id,
+            seq: ++session.lastSeq,
+            timeMs: attempt.durationMs,
+            provider: 'nabr',
+            version: 'v2',
+            location: { surah: 1, ayah: 1, word: count === 3 ? 1 : 2 },
+            pause: 'unknown',
+            observation: aligned ? 'aligned' : 'finding',
+            decision: aligned ? 'track' : 'review',
+            reason: aligned ? 'position-only' : 'unvalidated',
+            evidence: { code: aligned ? 'confirmed' : 'letters_mismatch' },
+            ...(aligned ? {} : { rule: 'letter-or-vowel' }),
+          }
+          if (!aligned) session.events.push(event)
+          ws.send(JSON.stringify({ type: 'event', event }))
+          if (count === 3) {
+            // A finding withdrawn in the same result must not interrupt.
+            const dismissed: Observation = {
+              ...event,
+              seq: ++session.lastSeq,
+              observation: 'dismissed',
+              decision: 'report',
+              reason: 'self-correction',
+            }
+            session.events.push(dismissed)
+            ws.send(JSON.stringify({ type: 'event', event: dismissed }))
+          } else if (count === 6 && kind === 'tajweed') {
+            // More specific than a letter flag on the same word.
+            const specific: Observation = {
+              ...event,
+              seq: ++session.lastSeq,
+              rule: 'heavy-light',
+              evidence: { code: 'tafkhem_extra' },
+            }
+            session.events.push(specific)
+            ws.send(JSON.stringify({ type: 'event', event: specific }))
+          }
+        })
+        ws.send(JSON.stringify({ type: 'ready', attemptId: attempt.id }))
+      })
+      await page.addInitScript(installVoicePeer, caption)
+      await page.addInitScript(() => {
+        window.fakeInput = { tracks: [], taps: 0, tappedWithLiveMic: false }
+        const start = OscillatorNode.prototype.start
+        OscillatorNode.prototype.start = function (when?: number) {
+          if (this.onended !== null) {
+            window.fakeInput.taps++
+            window.fakeInput.tappedWithLiveMic ||= window.fakeInput.tracks.some(
+              (t) => t.readyState === 'live',
+            )
+            this.disconnect()
+          }
+          return start.call(this, when)
+        }
+        Object.defineProperty(MediaDevices.prototype, 'getUserMedia', {
+          value: async () => {
+            const ctx = new AudioContext()
+            const source = ctx.createOscillator()
+            const level = ctx.createGain()
+            const dest = ctx.createMediaStreamDestination()
+            source.connect(level).connect(dest)
+            level.gain.value = 0.15
+            source.start()
+            await ctx.resume()
+            window.fakeInput.tracks.push(...dest.stream.getTracks())
+            return dest.stream
+          },
+        })
+      })
+      await page.goto('/#live')
+      if (!arabic) await page.locator('.language').click()
+      await button(lang('ابدأ التلاوة', 'Start reciting')).click()
+      await page.getByRole('checkbox', { name: /Nabr/ }).check()
+      const optIn = page.getByRole('checkbox', {
+        name: /تصحيح فوري بالمصري|Egyptian Arabic voice corrections/i,
+      })
+      await expect(optIn).not.toBeChecked()
+      await optIn.check()
+      await expect(page.getByRole('dialog')).toContainText(lang('٣٠', '30'))
+      await page.screenshot({ path: testInfo.outputPath('consent.png') })
+      await button(lang('أوافق وأبدأ', 'Agree and start')).click()
 
-  // The aligned end and delayed grade are present for >500 ms of continuous
-  // input. Neither an alignment nor the grade alone can stop the learner.
-  await expect.poll(() => frames).toBeGreaterThanOrEqual(7)
-  expect(parked).toBe(0)
-  expect(calls).toBe(0)
-  expect(await tracks()).toEqual(['live'])
-  await quiet()
-  await expect(button('Skip cue')).toBeVisible()
-  await expect.poll(() => played(), { timeout: 9000 }).toBe(1)
-  await expect(page.locator('.meter strong')).toHaveText('Paused')
-  expect(calls).toBe(1)
-  expect(parked).toBe(1)
-  expect(closed).toBe(1)
-  expect(await tracks()).toEqual(['ended'])
-  expect(await page.evaluate(() => window.cueTest.sentAudio)).toBe(false)
-  const firstFrames = frames
-  await button('Repeat ayah').click()
-  await expect.poll(() => frames - firstFrames).toBeGreaterThanOrEqual(6)
-  expect(retried).toBe(1)
-  expect(calls).toBe(1)
-  expect(await tracks()).toEqual(['ended', 'live'])
-  await quiet()
-  await expect.poll(() => calls).toBe(2)
-  await button('Skip cue').click()
-  await expect(page.locator('.meter strong')).toHaveText('Paused')
-  await expect.poll(() => closed).toBe(2)
-  // Delayed transcript and audio events from the cancelled peer must do nothing.
-  await page.waitForTimeout(1600)
-  expect(await played()).toBe(1)
-  expect(parked).toBe(2)
-  expect(unexpected).toBe(0)
-  expect(await tracks()).toEqual(['ended', 'ended'])
-  expect(await page.evaluate(() => window.cueTest.inputs.map((track) => track.readyState))).toEqual([
-    'ended',
-    'ended',
-  ])
-  await button('Finish').click()
-  expect(await tracks()).toEqual(['ended', 'ended'])
-})
+      // Input stays above the voice threshold on a non-final word. The first
+      // flag was withdrawn. The second must interrupt without waiting for a pause.
+      const skip = button(lang('تخطّ الإرشاد', 'Skip cue'))
+      await expect(skip).toBeVisible()
+      await expect(page.locator('.voice-feedback p')).toHaveText(caption)
+      await expect(page.locator('.voice-feedback .target')).toHaveText('ٱللَّهِ')
+      await expect(page.locator('#focus-word')).toHaveText('ٱللَّهِ')
+      expect(frames).toBeGreaterThanOrEqual(6)
+      expect(frames).toBeLessThan(10)
+      const cardReadable = () =>
+        page.evaluate(() => {
+          const tip = document.querySelector('.voice-feedback')!.getBoundingClientRect()
+          const controls = document.querySelector('.transport')!.getBoundingClientRect()
+          return tip.top >= 0 && tip.bottom <= Math.min(controls.top, innerHeight)
+        })
+      await expect.poll(cardReadable).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath('correction.png') })
+      await expect.poll(() => played(), { timeout: 9000 }).toBe(1)
+      await expect(page.locator('.meter strong')).toHaveText(lang('متوقّف مؤقتًا', 'Paused'))
+      expect(calls).toBe(1)
+      expect(parked).toBe(1)
+      expect(closed).toBe(1)
+      expect(await tracks()).toEqual(['ended'])
+      expect(await page.evaluate(() => window.cueTest.sentAudio)).toBe(false)
+      const firstFrames = frames
+      await expect.poll(() => page.evaluate(() => window.fakeInput.taps)).toBe(1)
+      expect(await page.evaluate(() => window.fakeInput.tappedWithLiveMic)).toBe(false)
+      await expect.poll(cardReadable).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath('paused.png') })
+      await button(lang('أعد الآية', 'Repeat ayah')).click()
+      await expect.poll(() => frames - firstFrames).toBeGreaterThanOrEqual(6)
+      expect(retried).toBe(1)
+      await expect.poll(() => calls).toBe(2)
+      await skip.click()
+      await expect(page.locator('.meter strong')).toHaveText(lang('متوقّف مؤقتًا', 'Paused'))
+      await expect.poll(() => closed).toBe(2)
+      // Delayed transcript and audio events from the cancelled peer must do nothing.
+      await page.waitForTimeout(1600)
+      expect(await played()).toBe(1)
+      expect(parked).toBe(2)
+      expect(unexpected).toBe(0)
+      expect(await tracks()).toEqual(['ended', 'ended'])
+      expect(await page.evaluate(() => window.cueTest.inputs.map((track) => track.readyState))).toEqual([
+        'ended',
+        'ended',
+      ])
+      await button(lang('إنهاء', 'Finish')).click()
+      expect(await tracks()).toEqual(['ended', 'ended'])
+    },
+  )

@@ -51,7 +51,7 @@ def prepare():
     clean.update(RIWAQ_MAC_LOCAL="1", PORT="8788", PUBLIC_ORIGIN=base, DATABASE_URL=database)
     print("Open "+base+"/#live in your browser. Keep this window open.",flush=True)
     print("Use Settings → API keys to save credentials in macOS Keychain. Never paste keys into Terminal.",flush=True)
-    print("Start reciting → Nabr → Arabic voice corrections. Press Control-C to stop.",flush=True)
+    print("Start reciting → Nabr → Immediate Egyptian Arabic voice corrections. Press Control-C to stop.",flush=True)
     os.chdir(project)
     os.execvpe("node",["node","--import","tsx","server/index.ts"], clean)
 

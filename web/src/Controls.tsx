@@ -317,7 +317,7 @@ export function Transport({
       {r.online && (
         <small>
           {r.arabicCues
-            ? t('Nabr · إرشاد عربي تجريبي من GPT-Live', 'Nabr · experimental Arabic tips with GPT-Live')
+            ? t('Nabr · تصحيح بالمصري من GPT-Live', 'Nabr · Egyptian Arabic tips with GPT-Live')
             : 'Nabr · ' + t('تقييم متصل', 'Connected practice')}{' '}
           <button className="link" onClick={p.withdraw}>
             {t('أوقف مشاركة الصوت', 'Stop sharing audio')}

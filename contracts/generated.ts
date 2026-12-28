@@ -209,7 +209,7 @@ export interface components {
             /** @enum {string} */
             language: "en" | "ar" | "ar-EG";
             /**
-             * @description Opt in to experimental spoken Arabic review at ayah boundaries for this live session
+             * @description Opt in to experimental immediate Egyptian Arabic voice prompts during this live session
              * @constant
              */
             arabicCues?: true;
@@ -353,7 +353,7 @@ export interface components {
             /** @enum {string} */
             language: "en" | "ar" | "ar-EG";
             /**
-             * @description Opt in to experimental spoken Arabic review at ayah boundaries for this live session
+             * @description Opt in to experimental immediate Egyptian Arabic voice prompts during this live session
              * @constant
              */
             arabicCues?: true;

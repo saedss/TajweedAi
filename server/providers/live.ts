@@ -24,8 +24,10 @@ const eventSchema = z.object({
   delegation: z.object({ id: z.string().min(1).max(256), target: z.string() }).optional(),
 })
 
+type Usage = { ms: number; calls: number }
 type Connection = {
   context: TutorContext
+  allowance: Usage
   socket?: WebSocket
   idle?: NodeJS.Timeout
   limit?: NodeJS.Timeout
@@ -48,14 +50,13 @@ const network: Transport = {
     }),
 }
 const idleMs = 25000
-const callMs = 90000
-const budgetMs = 180000
-const maxCalls = 3
+const manualLimits = { maxCalls: 3, callMs: 90_000, budgetMs: 180_000 }
+const cueLimits = { maxCalls: 30, callMs: 22_000, budgetMs: 30 * 22_000 }
 const reason = 'tutor-unavailable'
 
 export class TutorService {
   private connections = new Map<string, Connection>()
-  private usage = new Map<string, { ms: number; calls: number }>()
+  private usage = new Map<string, { manual: Usage; cues: Usage }>()
   private config: Config
   private transport: Transport
   constructor(config: Config, transport: Transport = network) {
@@ -90,15 +91,21 @@ export class TutorService {
     const prompt = oneShot ? cueSession(cue) : undefined
     const events = ['session.started', 'session.closed', 'error']
     if (oneShot) events.push('session.output_transcript.delta')
-    const allowance = this.usage.get(id) ?? { ms: 0, calls: 0 }
-    if (allowance.calls >= maxCalls || allowance.ms >= budgetMs) throw new Error('tutor-limit')
-    if (!allowance.calls) {
-      this.usage.set(id, allowance)
+    // A cue is already scoped to one opted-in attempt by the session service.
+    // Keep a separate allowance for voluntary questions across all retries.
+    let usage = this.usage.get(id)
+    if (!usage) {
+      usage = { manual: { ms: 0, calls: 0 }, cues: { ms: 0, calls: 0 } }
+      this.usage.set(id, usage)
       setTimeout(() => this.usage.delete(id), 24 * 3600_000).unref()
     }
+    const allowance = oneShot ? usage.cues : usage.manual
+    const { maxCalls, callMs, budgetMs } = oneShot ? cueLimits : manualLimits
+    if (allowance.calls >= maxCalls || allowance.ms >= budgetMs) throw new Error('tutor-limit')
     allowance.calls++
     const call: Connection = {
       context: oneShot ? { session } : contextFor({ ...session }, finding),
+      allowance,
       started: Date.now(),
       transcript: '',
       seen: new Set(),
@@ -112,7 +119,7 @@ export class TutorService {
       clearTimeout(call.idle)
       call.idle = setTimeout(stop, idleMs).unref()
     }
-    call.limit = setTimeout(stop, Math.min(oneShot ? 22000 : callMs, budgetMs - allowance.ms)).unref()
+    call.limit = setTimeout(stop, Math.min(callMs, budgetMs - allowance.ms)).unref()
     resetIdle()
     try {
       const authorization = 'Bearer ' + apiKey
@@ -234,8 +241,7 @@ export class TutorService {
     const call = this.connections.get(id)
     if (!call) return
     this.connections.delete(id)
-    const allowance = this.usage.get(id)
-    if (allowance) allowance.ms += Math.max(0, Date.now() - call.started)
+    call.allowance.ms += Math.max(0, Date.now() - call.started)
     clearTimeout(call.limit)
     clearTimeout(call.idle)
     call.transcript = ''

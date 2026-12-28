@@ -27,10 +27,10 @@ Use loopback on this computer for mic access. A phone's loopback address points 
 For the saved-key launcher, install dependencies, build with `npm run build`, and use `python3 -I scripts/start-mac.py`. See [Mac setup](docs/keychain.md) for the local database and Swift requirements. The standard development server uses environment credentials and does not expose the Keychain form.
 
 1. Open [API keys](http://127.0.0.1:8788/#keys) or select Settings → API keys. Check **Help improve Nabr** is off, confirm this in the form and save your Nabr and OpenAI keys to Keychain. You can replace or remove them later.
-2. Open [Live coach](http://127.0.0.1:8788/#live) for Al-Fatihah. Choose Start reciting → Connected assessment via Nabr → Arabic voice corrections → Agree and start. Both choices are opt-in for each session.
-3. Pause briefly at ayah endings. An eligible, tentative Nabr finding can pause capture and trigger one Arabic tip from GPT-Live. Allow time for the complete tip to be generated and checked. You can skip the cue, repeat the ayah or finish. Practice resumes only on your gesture.
+2. Open [Live coach](http://127.0.0.1:8788/#live) for Al-Fatihah. Choose Start reciting → Connected assessment via Nabr → Immediate Egyptian Arabic voice corrections → Agree and start. Both choices are opt-in for each session.
+3. Recite normally. When Nabr flags a possible issue, Riwaq can stop capture mid-ayah. A brief tap signals the pause. Read the highlighted word and short suggestion while GPT-Live prepares the Egyptian Arabic voice tip. Generation and verification take time. Skip the tip, repeat the ayah with **أعد الآية** or finish. The microphone stays off until your next gesture.
 
-This private experiment can incur charges. The tutor shares a three-call budget between these prompts and voluntary questions. Read [limits and data flow](docs/providers.md) before using it. No teacher-validated automatic grading is enabled.
+This private experiment can incur charges. Live coach allows one correction call per attempt, up to 30 per session. The separate question feature allows three calls. Read [limits and data flow](docs/providers.md) before using it. No teacher-validated automatic grading is enabled.
 
 ## What is assessed
 
