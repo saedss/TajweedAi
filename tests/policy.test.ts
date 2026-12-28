@@ -95,6 +95,13 @@ test('stop-only ending choices are independent of the six-count first vowel', ()
       evidence: { code: 'ending', site: 'final-ya', relativeCounts: n },
     }
     assert.equal(policy.submit(ending, 1)?.reason, 'allowed-alternative')
+    assert.equal(
+      new CorrectionPolicy(session).submit(
+        { ...ending, evidence: { ...ending.evidence, quality: 'poor' } },
+        1,
+      )?.observation,
+      'unassessed',
+    )
     assert.equal(policy.submit(short, 2)?.decision, 'review')
     assert.equal(interpretMadd('final-ya', n, 'joined'), 'uncertain')
     assert.equal(

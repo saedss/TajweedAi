@@ -77,6 +77,14 @@ function verifyChange(c: Catalog, record: Change, next: Item) {
 }
 
 export function verifyCatalog(raw: unknown): Catalog {
+  const text = createHash('sha256')
+    .update(edition.rows.join('\n') + '\n')
+    .digest('hex')
+  if (
+    text !== edition.excerptSha256 ||
+    text !== '5f5d4cb92e1acb3aa893dfcdd999e81063ad55f02351458eada24cf9dc388a09'
+  )
+    throw Error('Tanzil text has changed. Review the source and all lesson locations.')
   const c = catalog.parse(raw)
   const ids = new Set(c.items.map((i) => i.id))
   if (
@@ -127,6 +135,13 @@ export function applyRevision(c: Catalog, packet: unknown): Catalog {
 }
 
 async function main() {
+  const notice = await readFile(new URL('../web/public/tanzil.txt', import.meta.url), 'utf8')
+  if (
+    notice !== edition.notice ||
+    createHash('sha256').update(notice).digest('hex') !==
+      '72493509d507314f60c018fd33aa57d9064a0de42be8926745e4953f59925c62'
+  )
+    throw Error('Restore the Tanzil distribution notice')
   const path = fileURLToPath(new URL('../content/lessons.json', import.meta.url))
   const c = verifyCatalog(JSON.parse(await readFile(path, 'utf8')))
   const [action, value] = process.argv.slice(2)

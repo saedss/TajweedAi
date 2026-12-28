@@ -8,7 +8,12 @@ import type { z } from 'zod'
 import type { startSchema, disputeSchema } from './schema.ts'
 
 export class Problem extends Error {
-  constructor(public readonly status: number, code: string) { super(code) }
+  constructor(
+    public readonly status: number,
+    code: string,
+  ) {
+    super(code)
+  }
 }
 export const guestTTL = 24 * 60 * 60 * 1000
 export const digest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -18,25 +23,47 @@ export interface Dependencies {
   privacyConfirmed?: boolean
   tutor?: Tutor
 }
-const categories = ['omission','substitution','letter-or-vowel','shaddah','madd','ghunnah','qalqalah',
-  'ikhfa','idgham','iqlab','heavy-light','unknown']
+const categories = [
+  'omission',
+  'substitution',
+  'letter-or-vowel',
+  'shaddah',
+  'madd',
+  'ghunnah',
+  'qalqalah',
+  'ikhfa',
+  'idgham',
+  'iqlab',
+  'heavy-light',
+  'unknown',
+]
 
 const visible = (report: Report): Report =>
-  report.mode === 'exam' && !report.finishedAt ? { ...report, events:[], lastSeq:0, disputes:[] } : report
+  report.mode === 'exam' && !report.finishedAt
+    ? { ...report, events: [], lastSeq: 0, disputes: [] }
+    : report
 
 function newAttempt(from: number, previousId: string | null): Report['attempts'][number] {
-  return { id:randomUUID(), previousId, from, startedAt:new Date().toISOString(), durationMs:0, status:'new' }
+  return {
+    id: randomUUID(),
+    previousId,
+    from,
+    startedAt: new Date().toISOString(),
+    durationMs: 0,
+    status: 'new',
+  }
 }
 
 export class Service {
-  private readonly routes = new Map<string, { owner:string, route:Route }>()
-  private readonly tutors = new Map<string, { owner:string, expire:NodeJS.Timeout }>()
-  private readonly locks = new Map<string,Promise<void>>()
+  private readonly routes = new Map<string, { owner: string; route: Route }>()
+  private readonly tutors = new Map<string, { owner: string; expire: NodeJS.Timeout }>()
+  private readonly locks = new Map<string, Promise<void>>()
   private readonly sweep?: NodeJS.Timeout
 
   constructor(private readonly deps: Dependencies) {
     if (deps.store) {
-      const cleanup = () => deps.store!.sweep().catch(() => console.error('Session cleanup unavailable.'))
+      const cleanup = () =>
+        deps.store!.sweep().catch(() => console.error('Session cleanup unavailable.'))
       void cleanup()
       this.sweep = setInterval(cleanup, 5 * 60_000).unref()
     }
@@ -47,7 +74,9 @@ export class Service {
   private async serial<T>(owner: string, task: () => Promise<T>): Promise<T> {
     const prior = this.locks.get(owner)
     let release!: () => void
-    const lock = new Promise<void>(done => { release = done })
+    const lock = new Promise<void>((done) => {
+      release = done
+    })
     this.locks.set(owner, lock)
     try {
       if (prior) await prior
@@ -59,43 +88,59 @@ export class Service {
   }
 
   private get store() {
-    if (!this.deps.store) throw new Problem(503,'storage-unavailable')
+    if (!this.deps.store) throw new Problem(503, 'storage-unavailable')
     return this.deps.store
   }
   async capabilities() {
     const reasons: string[] = []
     if (!this.deps.assessment) reasons.push('assessment-unconfigured')
     if (!this.deps.privacyConfirmed) reasons.push('privacy-unconfirmed')
-    if (!await this.deps.store?.available()) reasons.push('storage-unavailable')
+    if (!(await this.deps.store?.available())) reasons.push('storage-unavailable')
     const connected = reasons.length === 0
-    return { connected, tutor:Boolean(this.deps.tutor), reasons, rules:connected ? categories : [], interruptible:[] }
+    return {
+      connected,
+      tutor: Boolean(this.deps.tutor),
+      reasons,
+      rules: connected ? categories : [],
+      interruptible: [],
+    }
   }
   async guest(token?: string) {
     if (!token || !/^[\w-]{43}$/.test(token)) return
     const owner = digest(token)
     const expires = await this.store.expires(owner)
-    if (expires && expires > Date.now()) return {owner,expires}
+    if (expires && expires > Date.now()) return { owner, expires }
   }
   async start(input: z.infer<typeof startSchema>, token?: string) {
-    const passage = surahs.find(s => s.id === input.surah)
-    if (!passage || input.from > input.to || input.to > passage.ayahs.length) throw new Problem(400,'range')
-    if (!(await this.capabilities()).connected) throw new Problem(503,'unavailable')
+    const passage = surahs.find((s) => s.id === input.surah)
+    if (!passage || input.from > input.to || input.to > passage.ayahs.length)
+      throw new Problem(400, 'range')
+    if (!(await this.capabilities()).connected) throw new Problem(503, 'unavailable')
     let guest = await this.guest(token)
     let cookie: string | undefined
     if (!guest) {
       cookie = randomBytes(32).toString('base64url')
-      guest = { owner:digest(cookie), expires:Date.now() + guestTTL }
+      guest = { owner: digest(cookie), expires: Date.now() + guestTTL }
       await this.store.createGuest(guest.owner, guest.expires)
     }
     const owner = guest.owner
     return this.serial(owner, async () => {
-      if ((await this.store.list(owner)).length >= 100) throw new Problem(429,'history-limit')
-      const attempt = newAttempt(input.from,null)
+      if ((await this.store.list(owner)).length >= 100) throw new Problem(429, 'history-limit')
+      const attempt = newAttempt(input.from, null)
       const report: Report = {
-        ...input, id:randomUUID(), attemptId:attempt.id, peeks:0, lastSeq:0,
-        startedAt:attempt.startedAt, finishedAt:null, durationMs:0, attempts:[attempt], events:[], disputes:[]
+        ...input,
+        id: randomUUID(),
+        attemptId: attempt.id,
+        peeks: 0,
+        lastSeq: 0,
+        startedAt: attempt.startedAt,
+        finishedAt: null,
+        durationMs: 0,
+        attempts: [attempt],
+        events: [],
+        disputes: [],
       }
-      await this.store.create(owner,report)
+      await this.store.create(owner, report)
       return { report, cookie }
     })
   }
@@ -105,65 +150,80 @@ export class Service {
   private async load(owner: string, id: string) {
     const live = this.routes.get(id)
     if (live && live.owner === owner) return live.route.report
-    const report = await this.store.get(owner,id)
-    if (!report) throw new Problem(404,'not-found')
+    const report = await this.store.get(owner, id)
+    if (!report) throw new Problem(404, 'not-found')
     const attempt = report.attempts.at(-1)!
     // The API may have restarted after claiming a socket and before recording its loss.
     if (attempt.status === 'streaming') attempt.status = 'interrupted'
     return report
   }
-  async get(owner:string, id:string) { return visible(await this.load(owner,id)) }
+  async get(owner: string, id: string) {
+    return visible(await this.load(owner, id))
+  }
 
-  private check(report: Report, attemptId:string) {
-    if (report.attemptId !== attemptId || report.finishedAt) throw new Problem(409,'stale-attempt')
-    if (Date.parse(report.startedAt) + maxSessionMs <= Date.now()) throw new Problem(410,'session-expired')
+  private check(report: Report, attemptId: string) {
+    if (report.attemptId !== attemptId || report.finishedAt) throw new Problem(409, 'stale-attempt')
+    if (Date.parse(report.startedAt) + maxSessionMs <= Date.now())
+      throw new Problem(410, 'session-expired')
   }
-  private ownerBusy(owner:string) {
-    return [...this.routes.values()].some(entry => entry.owner === owner) ||
-      [...this.tutors].some(([id,entry]) => entry.owner === owner && this.deps.tutor?.active(id))
+  private ownerBusy(owner: string) {
+    return (
+      [...this.routes.values()].some((entry) => entry.owner === owner) ||
+      [...this.tutors].some(([id, entry]) => entry.owner === owner && this.deps.tutor?.active(id))
+    )
   }
-  private stopTutor(id:string) {
+  private stopTutor(id: string) {
     clearTimeout(this.tutors.get(id)?.expire)
     this.tutors.delete(id)
     this.deps.tutor?.close(id)
   }
-  async join(owner:string, expires:number, id:string, attemptId:string, socket: WebSocket) {
-    await this.serial(owner,async () => {
-      const report = await this.load(owner,id)
-      this.check(report,attemptId)
+  async join(owner: string, expires: number, id: string, attemptId: string, socket: WebSocket) {
+    await this.serial(owner, async () => {
+      const report = await this.load(owner, id)
+      this.check(report, attemptId)
       const attempt = report.attempts.at(-1)!
-      if (attempt.status !== 'new' || this.routes.has(id) ||
-        !this.deps.privacyConfirmed || !this.deps.assessment ||
-        this.routes.size >= 100 || this.ownerBusy(owner)) {
-        throw new Problem(409,'route-unavailable')
+      if (
+        attempt.status !== 'new' ||
+        this.routes.has(id) ||
+        !this.deps.privacyConfirmed ||
+        !this.deps.assessment ||
+        this.routes.size >= 100 ||
+        this.ownerBusy(owner)
+      ) {
+        throw new Problem(409, 'route-unavailable')
       }
-      const deadline = Math.min(expires,Date.parse(report.startedAt) + maxSessionMs)
-      if (socket.readyState !== socket.OPEN || deadline <= Date.now()) return
+      const deadline = Math.min(expires, Date.parse(report.startedAt) + maxSessionMs)
+      if (socket.readyState !== socket.OPEN) return
+      if (deadline <= Date.now()) throw new Problem(410, 'session-expired')
       this.stopTutor(id)
       const route = new Route(report, socket, deadline, () => {
-        void this.serial(owner,async () => {
+        void this.serial(owner, async () => {
           if (this.routes.get(id)?.route !== route) return
           this.routes.delete(id)
-          await this.store.update(owner,report)
+          await this.store.update(owner, report)
         }).catch(() => console.error('Interrupted session could not be saved.'))
       })
       attempt.status = 'streaming'
       this.routes.set(id, { owner, route })
-      try { await this.store.update(owner,report) }
-      catch { route.stop('storage'); throw new Problem(503,'storage-unavailable') }
+      try {
+        await this.store.update(owner, report)
+      } catch {
+        route.stop('storage')
+        throw new Problem(503, 'storage-unavailable')
+      }
       socket.resume()
       void route.open(this.deps.assessment)
     })
   }
 
-  async transition(owner:string, id:string, attemptId:string, retryFrom?:number, peeks = 0) {
+  async transition(owner: string, id: string, attemptId: string, retryFrom?: number, peeks = 0) {
     return this.serial(owner, async () => {
-      const report = await this.load(owner,id)
-      if (report.attemptId !== attemptId) throw new Problem(409,'stale-attempt')
+      const report = await this.load(owner, id)
+      if (report.attemptId !== attemptId) throw new Problem(409, 'stale-attempt')
       if (retryFrom !== undefined) {
-        this.check(report,attemptId)
-        if (retryFrom < report.from || retryFrom > report.to) throw new Problem(400,'range')
-        if (report.attempts.length >= 30) throw new Problem(429,'retry-limit')
+        this.check(report, attemptId)
+        if (retryFrom < report.from || retryFrom > report.to) throw new Problem(400, 'range')
+        if (report.attempts.length >= 30) throw new Problem(429, 'retry-limit')
       } else if (report.finishedAt) return report
       this.stopTutor(id)
       const current = this.routes.get(id)?.route
@@ -177,77 +237,85 @@ export class Service {
         report.finishedAt = new Date().toISOString()
         report.peeks = report.mode === 'exam' ? peeks : 0
       } else {
-        const attempt = newAttempt(retryFrom,attemptId)
+        const attempt = newAttempt(retryFrom, attemptId)
         report.attemptId = attempt.id
         report.attempts.push(attempt)
       }
-      await this.store.update(owner,report)
+      await this.store.update(owner, report)
       return visible(report)
     })
   }
-  async dispute(owner:string, id:string, input:z.infer<typeof disputeSchema>) {
+  async dispute(owner: string, id: string, input: z.infer<typeof disputeSchema>) {
     return this.serial(owner, async () => {
-      const report = await this.load(owner,id)
-      const target = visible(report).events.find(e => e.seq === input.seq && e.observation === 'finding')
-      if (!target) throw new Problem(404,'not-found')
-      report.disputes = [...report.disputes.filter(d => d.seq !== input.seq), input]
-      await this.store.update(owner,report)
+      const report = await this.load(owner, id)
+      const target = visible(report).events.find(
+        (e) => e.seq === input.seq && e.observation === 'finding',
+      )
+      if (!target) throw new Problem(404, 'not-found')
+      report.disputes = [...report.disputes.filter((d) => d.seq !== input.seq), input]
+      await this.store.update(owner, report)
       return visible(report)
     })
   }
-  async remove(owner:string, id:string) {
-    return this.serial(owner,async () => {
-      await this.load(owner,id)
+  async remove(owner: string, id: string) {
+    return this.serial(owner, async () => {
+      await this.load(owner, id)
       this.stopTutor(id)
       this.routes.get(id)?.route.stop('deleted')
       this.routes.delete(id)
-      await this.store.remove(owner,id)
+      await this.store.remove(owner, id)
     })
   }
-  async logout(owner:string) {
-    return this.serial(owner,async () => {
-      for (const [id,active] of this.routes) if (active.owner === owner) {
-        active.route.stop('logout')
-        this.routes.delete(id)
-      }
-      for (const [id,entry] of this.tutors) if (entry.owner === owner) this.stopTutor(id)
+  async logout(owner: string) {
+    return this.serial(owner, async () => {
+      for (const [id, active] of this.routes)
+        if (active.owner === owner) {
+          active.route.stop('logout')
+          this.routes.delete(id)
+        }
+      for (const [id, entry] of this.tutors) if (entry.owner === owner) this.stopTutor(id)
       await this.store.logout(owner)
     })
   }
 
-  async startTutor(owner:string, expires:number, id:string, attemptId:string, sdp:string) {
-    return this.serial(owner,async () => {
-      const report = await this.load(owner,id)
-      this.check(report,attemptId)
+  async startTutor(owner: string, expires: number, id: string, attemptId: string, sdp: string) {
+    return this.serial(owner, async () => {
+      const report = await this.load(owner, id)
+      this.check(report, attemptId)
       const tutor = this.deps.tutor
-      if (!tutor) throw new Problem(503,'tutor-unavailable')
+      if (!tutor) throw new Problem(503, 'tutor-unavailable')
       if (report.mode === 'exam' || this.ownerBusy(owner)) {
-        throw new Problem(409,'route-unavailable')
+        throw new Problem(409, 'route-unavailable')
       }
-      const finding = report.events.findLast(e => e.attemptId === attemptId && e.observation === 'finding' &&
-        e.decision === 'interrupt' && !report.disputes.some(d => d.seq === e.seq))
+      const finding = report.events.findLast(
+        (e) =>
+          e.attemptId === attemptId &&
+          e.observation === 'finding' &&
+          e.decision === 'interrupt' &&
+          !report.disputes.some((d) => d.seq === e.seq),
+      )
       this.stopTutor(id)
-      const deadline = Math.min(expires,Date.parse(report.startedAt) + maxSessionMs)
-      const expire = setTimeout(() => this.stopTutor(id),Math.max(0,deadline - Date.now())).unref()
-      this.tutors.set(id,{owner,expire})
+      const deadline = Math.min(expires, Date.parse(report.startedAt) + maxSessionMs)
+      const expire = setTimeout(() => this.stopTutor(id), Math.max(0, deadline - Date.now())).unref()
+      this.tutors.set(id, { owner, expire })
       try {
-        const {mode,language,surah,to} = report
+        const { mode, language, surah, to } = report
         const from = report.attempts.at(-1)!.from
-        const answer = await tutor.open({id,attemptId,mode,language,surah,from,to},sdp,finding)
-        if (!this.tutors.has(id) || Date.now() >= deadline) throw new Problem(410,'session-expired')
+        const answer = await tutor.open({ id, attemptId, mode, language, surah, from, to }, sdp, finding)
+        if (!this.tutors.has(id) || Date.now() >= deadline) throw new Problem(410, 'session-expired')
         return answer
       } catch {
         this.stopTutor(id)
-        throw new Problem(503,'tutor-unavailable')
+        throw new Problem(503, 'tutor-unavailable')
       }
     })
   }
-  async tutorStatus(owner:string,id:string) {
-    await this.load(owner,id)
-    return this.deps.tutor?.status(id) ?? { active:false }
+  async tutorStatus(owner: string, id: string) {
+    await this.load(owner, id)
+    return this.deps.tutor?.status(id) ?? { active: false }
   }
-  async closeTutor(owner:string,id:string) {
-    await this.load(owner,id)
+  async closeTutor(owner: string, id: string) {
+    await this.load(owner, id)
     this.stopTutor(id)
   }
   async shutdown() {

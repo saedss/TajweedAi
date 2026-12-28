@@ -31,6 +31,10 @@ Tanzil puts the unnumbered preface and a space at the beginning of the first row
 
 [Amiri Quran 1.003](https://github.com/aliftype/amiri/blob/d3d0c5cb6fe7196cb4a58608fc5c8ecd2e6e80fa/fonts/AmiriQuran.ttf) is unmodified and locally served with the [SIL Open Font License 1.1](../web/public/fonts/Amiri-OFL.txt). Its SHA-256 is pinned in the content tests. A local FontTools and HarfBuzz check found coverage of every code point and no missing glyphs in any pilot line or isolated token. Measured ink spanned 1,250 units above and 754 below the baseline, on a 1,000-unit em. Preserve line clearance and check the actual script on target devices when changing fonts.
 
+A specific Amiri Quran 1.003 glyph collision at 1:7 word 9 brings the maddah into contact with the following shadda. The renderer adds 0.1 em of optical spacing at the existing nonjoining alif boundary. Both graphemes and the single word identity stay intact. Browser checks in Chromium and WebKit confirmed separate marks, a single line for the word and exact text. Revisit this spacing when replacing the font.
+
+The interface also uses locally packaged Amiri, [Noto Sans Arabic](../web/public/fonts/Noto-Sans-Arabic-OFL.txt) and [DM Sans](../web/public/fonts/DM-Sans-OFL.txt) from the locked Fontsource packages. Keep their OFL notices in the distributed build.
+
 ## Lesson sources and revisions
 
 [The catalog](../content/lessons.json) separates the expected rule and location from any learner observations. The entries are **source-checked**. A qualified teacher still needs to review each lesson and all three language versions. No entry authorizes live correction.

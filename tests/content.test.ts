@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { surahs, getWords, tanzilNotice } from '../shared/content.ts'
+import { surahs, getWords, splitForTypesetting, tanzilNotice } from '../shared/content.ts'
 import source from '../content/tanzil.json'
 import { Reading } from '../web/src/Reading.tsx'
 import { initial } from '../web/src/preferences.ts'
@@ -69,4 +69,15 @@ test('licensed font is the exact Amiri Quran release checked against this editio
     hash(await readFile(new URL('../web/public/fonts/Amiri-OFL.txt', import.meta.url))),
     '72de68e5954f4fdd24702292ef5a32f003ca960ec9330dc86e5eefb5dffb9b22',
   )
+})
+
+test('optical spacing preserves grapheme clusters and the one original word', () => {
+  const target = getWords(1, 7)[8]
+  const parts = splitForTypesetting(1, 7, 9, target)
+  assert.equal(parts.join(''), target)
+  assert.equal(parts.length, 2)
+  assert.ok(parts[0].endsWith('\u0627\u0653') && parts[1]?.startsWith('\u0644\u0651'))
+  const segmenter = new Intl.Segmenter('ar', { granularity: 'grapheme' })
+  assert.ok([...segmenter.segment(target)].some(({ index }) => index === parts[0].length))
+  assert.deepEqual(splitForTypesetting(1, 7, 8, target), [target])
 })

@@ -48,7 +48,10 @@ export function getWords(surah: number, ayah: number): string[] {
  * preserving both grapheme clusters, the source string and one word ID.
  */
 export function splitForTypesetting(
-  surah: number, ayah: number, word: number, token: string,
+  surah: number,
+  ayah: number,
+  word: number,
+  token: string,
 ): [string, string?] {
   if (surah === 1 && ayah === 7 && word === 9) {
     const parts = /^(.*\u0627\u0653)(\u0644\u0651.*)$/u.exec(token)

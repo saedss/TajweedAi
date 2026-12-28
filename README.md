@@ -1,0 +1,55 @@
+# Riwaq · رِوَاق
+
+An Arabic-first Quran recitation studio for Ḥafṣ ʿan ʿĀṣim through al-Shāṭibiyyah. The pilot includes Al-Fatihah, Al-Kawthar, Al-Ikhlas, Al-Falaq and An-Nas. It opens in Arabic. Choose the globe for English and the sliders for coaching in Modern Standard Arabic, Egyptian Arabic or English. The provisional name lives in [one brand setting](web/src/preferences.ts).
+
+## Run locally
+
+Use a current Node.js release compatible with Node 22.14+ and npm. From the repository root, run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [the studio](http://127.0.0.1:5173). The Vite server proxies the API and WebSocket to port 8787. Leave both ports free. No account, database, Docker, paid API or environment file is needed. For a standalone production-mode build, stop the development servers and run `npm run build && npm start`. Open [port 8787](http://127.0.0.1:8787).
+
+Use loopback on this computer for mic access. A phone's loopback address points to the phone. An external origin requires HTTPS/WSS and a properly configured proxy. No public deployment is included.
+
+## One-minute tour
+
+1. Start with Al-Fatihah and the default ayah mode. Choose **ابدأ التلاوة / Start reciting**, read the audio notice and start or check the mic. Recite one ayah. The arc and meter reflect actual input.
+2. Choose **نهاية الآية / End ayah**. Play your attempt, then repeat with **أعد الآية / Repeat ayah** or the R key. Finish to compare recordings. Done clears them. Reopen History for the practice details.
+3. Choose **جرّب مثالًا / Try an example**. Watch the delayed finding at 1:7, open **لماذا؟ / Why?** and compare self-correction, a silent exam or the ghunnah example at 108:1. The event-speed selector only changes the simulation clock. A local device voice may read ordinary guidance. The caption works without one.
+4. For a real self-practice drill choose **تعلّم / Learn**, select one rule and record your own readings. Bookmark an ayah to find it later in Review. A link such as [1:7](http://127.0.0.1:5173/#practice/1/7) opens a specific practice range. The browser history state can retain the originating bookmark or attempt ID on this device.
+
+## What is assessed
+
+| Path | Behavior |
+| --- | --- |
+| Self-practice | An AudioWorklet captures and resamples audio locally. No grade or inferred progress. Mark ayah boundaries yourself. Live coach allows continuous reading. Exam suppresses hints and logs intentional peeks at hidden text. |
+| Guided example | Timed, fictional events demonstrate a correction. There is no mic request, session submission or history entry. The simulated policy cannot authorize a real interruption. |
+| Connected practice | After configuration and separate consent, the backend routes audio to Nabr for alignment and tentative review. OpenAI voice coaching is optional and requires another consent while grading is stopped. The initial validated interruption list is empty. |
+| Reference recitation | Only recordings imported with documented permission and verified reciter metadata can play. None are bundled. Quranic text is never sent to device speech synthesis. |
+
+Local history and bookmarks use browser storage. Remove them in History and Review. Audio stays in bounded session memory, including during local playback. The session limit is 15 minutes or 30 attempts. Leaving the session or closing the page clears clips. After Finish the replay window lasts at most five minutes. A background interruption releases the mic and requires another gesture. Local practice can continue after network loss with the app open. There is no offline install or cached cold-start guarantee.
+
+## Verification
+
+```sh
+npm test
+npm run build
+npx playwright install chromium webkit
+npm run test:browser
+```
+
+The browser command rebuilds, runs a credential-free test server on port 5194, captures local screenshots under `test-results/` and exercises Fastify sockets with controlled test services. Built-in tests never contact paid providers. To include PostgreSQL migration and isolation tests, supply `PG_BIN` pointing to a local PostgreSQL 16 binary directory and run as a non-root user, e.g. `PG_BIN=/usr/local/opt/postgresql@16/bin npm test`. This creates a disposable cluster on a private socket.
+
+## Engineering and handoff
+
+- [Progress and remaining work](PROGRESS.md) summarizes verified behavior, current limitations and resumption steps.
+- [Application architecture](docs/architecture.md) maps the React, audio, policy, backend and storage boundaries.
+- [Content and recording rights](docs/content.md) documents the pinned import, numbering, font, signed review workflow and whole-ayah importer. [Tanzil Project](https://tanzil.net/) provides the Uthmani 1.1 text. Preserve the [verbatim notice](web/public/tanzil.txt) and [terms](https://tanzil.net/docs/Text_License).
+- [Backend operations](docs/backend.md) covers PostgreSQL, guest ownership, retention and HTTPS. Use [.env.example](.env.example) for server-only configuration. Run `npm run migrate` on the intended database.
+- [Provider setup](docs/providers.md) covers the required Nabr dashboard privacy check, delegation, limits and live checks. Only after authorization, configuration and review, `npm run smoke:nabr` or `npm run smoke:live` performs an individual **potentially billable** connectivity check. Neither requests microphone access.
+- [OpenAPI](contracts/openapi.json), [wire format](docs/api.md), [event traces](contracts/examples/) and [SwiftUI plan](docs/ios.md) cover future clients. Regenerate with `npm run contracts`.
+- [Evaluation](docs/evaluation.md) describes consent, paired readings, speaker separation, reviewer disagreement and per-rule metrics. Run `npm run evaluate -- /path/to/study.json evaluation` with a verified private study. The 95% interruption precision goal is a target. Fixture coverage cannot establish model accuracy.

@@ -9,8 +9,10 @@ export async function migrate(pool: Pool) {
   try {
     await client.query('BEGIN')
     await client.query('SELECT pg_advisory_xact_lock(521852)')
-    await client.query('CREATE TABLE IF NOT EXISTS riwaq_migrations (file text PRIMARY KEY, applied_at timestamptz DEFAULT now())')
-    for (const name of (await readdir(sqlRoot)).filter(name => name.endsWith('.sql')).sort()) {
+    await client.query(
+      'CREATE TABLE IF NOT EXISTS riwaq_migrations (file text PRIMARY KEY, applied_at timestamptz DEFAULT now())',
+    )
+    for (const name of (await readdir(sqlRoot)).filter((name) => name.endsWith('.sql')).sort()) {
       const { rowCount } = await client.query('SELECT 1 FROM riwaq_migrations WHERE file=$1', [name])
       if (rowCount) continue
       await client.query(await readFile(new URL(name, sqlRoot), 'utf8'))

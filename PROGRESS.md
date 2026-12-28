@@ -1,18 +1,31 @@
 # Riwaq development record
 
-The product specification is the owner's Riwaq-Codex-Prompt.md (outside the repo). This file tracks resumable work. See README for run commands and docs/ for contracts and operating notes.
+This file is the session handoff. The owner's original Riwaq-Codex-Prompt.md stays outside this public repository. Use [README](README.md) for startup and [the architecture note](docs/architecture.md) for code boundaries.
 
-- Workspace initialized from the empty saedss/TajweedAi main branch.
-- M1 in progress – verified edition, studio, microphone, guest history and deletion.
-- M2 planned – modes, lesson review, guided events, review drills and examples.
-- M3 planned – streaming assessment, on-demand tutor, scoped storage, versioned contracts.
-- M4 planned – controlled audio, cross-browser checks, evaluation harness and handoff.
+## Milestones
 
-No keys or database configured at initial setup. Do not enable real interruptions without review and per-rule validation. Never check in learner recordings or private review data.
+| Milestone | Implemented and checked locally | Remaining evidence |
+| --- | --- | --- |
+| 1. Reading and recording | Arabic-first responsive studio, permission and sound check, measured input, capture, replay, retry, finish, history and deletion. | Physical phone, real microphones and headset route changes. |
+| 2. Teaching loop | Ayah, live, exam and learn modes. MSA, Egyptian Arabic and English coaching. Six isolated guided traces, three source-checked lessons, local voice or caption, review filters and linked drills. | Qualified review and licensed teaching recitation. |
+| 3. Connected services | Versioned API, scoped expiring guests, PostgreSQL, streaming Nabr v2, optional GPT-Live, disputes, usage limits, browser audio gates and five pilot surahs. Local server and provider contract tests passed. | Live credentials, Nabr dashboard privacy check, real protocols, quotas and retention. Automatic interruption remains disabled for all live rules. |
+| 4. Verification | Clean install, reproducible contracts, build, deterministic policy tests, isolated PostgreSQL, controlled browser audio, screenshots and offline evaluation tooling. | Human-labeled recordings, per-rule validation and physical-device sign-off. |
 
-### First integration checkpoint
+## Verification record
 
-- M1 studio running. Local Web Audio capture and PCM replay, 15-minute memory bound, retry, history and deletion wired. Production assets built. Tested 16/44.1/48/96 kHz.
-- M2 four modes wired plus six deterministic event paths, Arabic/English UI, MSA/Egyptian/English instructions and local-only speech fallback. Imported 25 numbered ayahs. Fixed mobile overflow and first-alif mark spacing in 1:7.
-- M3 Fastify, private adapters, generated contracts and browser streaming client wired. PostgreSQL 16 ownership and migration tests passed in isolation. Connected report, disputes and on-demand tutor controls in progress.
-- M4 early browser tests moved onto a credential-free production build to avoid hot-reload interruptions. No real learners or vendor accounts used.
+Tested on macOS with Node 25.1.0, npm 11.6.2 and pinned Playwright 1.63.0. The source import reproduced the pinned Tanzil checksum and 25 numbered ayahs. Public Qurani.ai word coordinates were compared with the pilot edition. No authenticated assessment or voice call was made.
+
+- A separate temporary checkout of tracked files passed `npm ci`, `npm run contracts`, the PostgreSQL-enabled test command and `npm run build`. The regenerated contracts matched the checked-in files.
+- `PG_BIN=/usr/local/opt/postgresql@16/bin npm test` passed 42 tests, including a disposable PostgreSQL 16 cluster. Without PG_BIN the optional database test skips explicitly.
+- `npm run test:browser` built the production assets, ran 34 Playwright checks and passed the separate browser-client and studio integrations in Chromium and WebKit. Local fake services and controlled audio replaced vendor accounts and the OS microphone. A scripted voice verified cue timing and suppression. These checks do not establish assessment accuracy.
+- Inspected Arabic and English layouts at 375, 768 and 1440 CSS pixels, ink and paper themes, large text, reduced motion, keyboard navigation, landscape and simulated 200% zoom. Screenshots stay local under `test-results/` and selected captures under `artifacts/verified/`. There was no physical iPhone or VoiceOver test.
+- Corrected mark crowding at the nonjoining alif boundary of 1:7 without changing the source. Adjusted the phone waveform and navigator, screen zoom and coaching controls. WebKit offline checks drove inline bundling of the worklet and direct PCM buffer replay.
+- Verified local startup with no database or vendor configuration. Guest capture and replay work after losing connectivity on an already loaded page. The app does not install a service worker for offline first launch.
+
+## Resume here
+
+1. Start at `npm ci && npm run dev`. Inspect [the local studio](http://127.0.0.1:5173) and confirm `/api/v1/capabilities` matches the intended configuration. Review [API contracts](docs/api.md) and [the iOS integration plan](docs/ios.md) before changing the protocol.
+2. Use [the content workflow](docs/content.md) with a qualified teacher. Check all three lessons, both madd sites and their stop contexts, retry boundaries, translations and the spoken instructions. Import authorized whole-ayah human recordings. The bundled reference manifest and trusted reviewer registry are empty.
+3. Follow [backend](docs/backend.md) and [provider](docs/providers.md) setup. Configure the intended database and migrations. Review the actual Nabr data-use setting, retention and consent before enabling streaming. Use only explicitly authorized paid smoke checks. Verify packet shapes, passage endings, model support, quota handling and sideband closure against actual accounts.
+4. Collect consented, teacher-labeled examples with held-out speakers. Run [evaluation](docs/evaluation.md), document sufficiency, recall, false interruptions and latency. The initial precision target is 95% per rule. Require teacher sign-off, proven site mapping and validation of the exact provider configuration before implementing or activating any live interruption. Revalidate after changes.
+5. Check built-in and Bluetooth routes, denial, lock, backgrounding, interruptions, echo and accessibility on physical Safari/iPhone hardware. Keep the native build, child accounts, sharing and school administration outside this release.

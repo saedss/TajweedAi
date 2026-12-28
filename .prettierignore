@@ -1,0 +1,11 @@
+dist/
+coverage/
+artifacts/
+node_modules/
+private/
+content/
+contracts/*.json
+contracts/examples/
+contracts/generated.ts
+web/public/
+test-results/

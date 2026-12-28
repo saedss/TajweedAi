@@ -166,10 +166,6 @@ export class CorrectionPolicy {
         if (this.cancelled.has(word) || this.seen.has(id)) return
         this.seen.add(id)
         const { site, relativeCounts } = input.evidence
-        const madd = interpretMadd(site, relativeCounts, input.pause)
-        if (madd === 'allowed' && input.rule?.startsWith('madd')) {
-          return this.event({ ...input, observation: 'assessed' }, now, 'report', 'allowed-alternative')
-        }
         if (
           input.evidence.quality === 'poor' ||
           (site && !lessons.some((l) => l.id === input.rule && l.site === site && wordId(l) === word)) ||
@@ -181,6 +177,10 @@ export class CorrectionPolicy {
             'defer',
             'insufficient-context',
           )
+        }
+        const madd = interpretMadd(site, relativeCounts, input.pause)
+        if (madd === 'allowed' && input.rule?.startsWith('madd')) {
+          return this.event({ ...input, observation: 'assessed' }, now, 'report', 'allowed-alternative')
         }
         if (reportOnly) return this.event(input, now, 'report', 'report-only')
         if (!qualified(input, this.example)) return this.event(input, now, 'review', 'unvalidated')
